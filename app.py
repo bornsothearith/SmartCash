@@ -15,7 +15,7 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import auth, config, db, rates
+from smartcash import analytics, auth, config, consent, db, rates
 from smartcash import diary_import
 from smartcash import transactions as tx
 from smartcash.ui import charts, theme
@@ -334,7 +334,44 @@ def edit_page(user_id):
 def import_page(user_id):
     st.title("Import diary")
     st.caption("Upload a CSV exported from the spending diary or Google Form.")
+    active_consent = consent.status(conn, user_id)
+    if active_consent is None:
+        st.subheader("Permission to participate")
+        st.info(
+            "Participation is voluntary. SmartCash will use your diary records for the "
+            "student spending study. Records may contain date, income/expense type, amount, "
+            "currency, category, payment method and an optional note. Do not enter your real "
+            "name, bank details, account number, phone number or password. Results are shown "
+            "only as anonymous summaries. You can withdraw permission at any time."
+        )
+        agreed = st.checkbox(
+            "I understand this information and voluntarily agree to share my spending diary "
+            "records for the SmartCash study.",
+            key="diary-consent-agreed",
+        )
+        if st.button("Give permission and continue", type="primary",
+                     disabled=not agreed):
+            consent.grant(conn, user_id)
+            st.rerun()
+        st.caption("The diary upload remains locked until you give permission.")
+        return
+
+    st.success(f"Study permission active (policy {active_consent['policy_version']}).")
+    with st.expander("Privacy and permission settings"):
+        st.write("You may withdraw permission now. This stops future diary uploads.")
+        confirm_withdraw = st.checkbox("I want to withdraw my study permission.",
+                                       key="confirm-diary-withdrawal")
+        if st.button("Withdraw permission", disabled=not confirm_withdraw):
+            consent.withdraw(conn, user_id)
+            st.rerun()
     st.code("tx_date,tx_type,amount,currency,category,payment_method,note,is_demo")
+    rejected_history = diary_import.rejection_log(conn, user_id)
+    if rejected_history:
+        with st.expander(f"Rejected rows history ({len(rejected_history)})"):
+            st.dataframe(pd.DataFrame(rejected_history), hide_index=True, width="stretch")
+            st.download_button("Download rejected rows CSV",
+                               diary_import.rejection_csv(conn, user_id),
+                               "smartcash_rejected_rows.csv", "text/csv")
     uploaded = st.file_uploader("Choose a diary CSV", type="csv")
     if not uploaded:
         return
@@ -365,7 +402,9 @@ def import_page(user_id):
         except (ValueError, UnicodeError, diary_import.csv.Error) as exc:
             st.error(f"Import stopped: {exc}. Earlier processed rows may have been saved.")
             return
-        st.success(f"Read {result['read']} rows. Imported {result['imported']}. Skipped {result['duplicates']} duplicates. Rejected {len(result['rejected'])}.")
+        st.success(f"Read {result['read']} rows. Accepted {result['imported']}. "
+                   f"Skipped {result['duplicates']} duplicates. "
+                   f"Rejected {len(result['rejected'])}.")
         if result["rejected"]:
             st.error(f"Rejected {len(result['rejected'])} rows.")
             st.dataframe(pd.DataFrame(result["rejected"]), width="stretch")
@@ -382,39 +421,51 @@ def _prepared_rows(user_id, start=None, end=None):
 def overview_page(user_id):
     """Prototype overview dashboard backed by the user's transactions."""
     st.title("Overview")
-    st.caption("Your money picture for the last 30 days.")
-    rows = _prepared_rows(user_id, date.today() - timedelta(days=30), date.today())
-    df = pd.DataFrame(rows)
-    expenses = df.loc[df.tx_type == "expense", "usd"].sum() if not df.empty else 0
-    income = df.loc[df.tx_type == "income", "usd"].sum() if not df.empty else 0
-    balance = income - expenses
-    st.markdown(theme.cards([
-        ("Balance", f"{'-' if balance < 0 else ''}${abs(balance):,.2f}", "income minus spending", theme.BLUE),
-        ("Spent", f"${expenses:,.2f}", "USD, last 30 days", theme.AMBER),
-        ("Income", f"${income:,.2f}", "recorded income", theme.GREEN),
-        ("Transactions", str(len(rows)), "last 30 days", theme.TEAL),
-    ]), unsafe_allow_html=True)
+    st.caption("Income, spending and savings for a period you choose.")
+    today = date.today()
+    selected = st.date_input("Period", value=(today - timedelta(days=29), today),
+                             max_value=today)
+    if not isinstance(selected, (tuple, list)) or len(selected) != 2:
+        st.info("Choose both a start date and an end date.")
+        return
+    start, end = selected
+    if end < start:
+        st.error("End date must be on or after start date.")
+        return
+    rows = _prepared_rows(user_id, start, end)
+    metrics = analytics.period_metrics(conn, user_id, start, end)
+    current, change = metrics["current"], metrics["change"]
+    cols = st.columns(4)
+    cards = [
+        ("Income", current["income"], change["income"], False),
+        ("Spending", current["spending"], change["spending"], False),
+        ("Net cash flow", current["net"], change["net"], False),
+        ("Savings rate", current["savings_rate"], change["savings_rate"], True),
+    ]
+    for column, (label, value, delta, percent) in zip(cols, cards):
+        display = f"{value:.1f}%" if percent else f"${value:,.2f}"
+        column.metric(label, display)
+        column.caption(analytics.change_text(delta, percentage_points=percent))
+    st.caption(f"Compared with equal period {metrics['previous_start']:%d %b %Y}–"
+               f"{metrics['previous_end']:%d %b %Y}. Values use transaction-date exchange rates.")
     left, right = st.columns([1.2, 1])
     with left:
-        week_rows = _prepared_rows(user_id, charts.week_start(date.today()) - timedelta(weeks=8),
-                                   date.today())
-        weekly, so_far = charts.weekly_totals(week_rows, weeks=8)
-        if weekly.usd.sum() == 0:
+        if not rows:
             st.info("Add or import transactions to see your weekly spending.")
         else:
-            weekly = charts.trim_leading_empty_weeks(weekly)
-            st.altair_chart(charts.weekly_spending_chart(weekly), width="stretch")
-            st.caption(f"This week so far: \\${so_far:,.2f} (added to the chart when the week ends).")
+            weekly = charts.spending_trend(rows, start, end)
+            st.plotly_chart(charts.spending_trend_chart(weekly), width="stretch")
             with st.expander("Show data"):
-                st.dataframe(weekly[["week_label", "usd"]].rename(
-                    columns={"week_label": "Week", "usd": "Spent (USD)"}), hide_index=True)
+                st.dataframe(weekly[["week_label", "usd", "moving_average"]].rename(
+                    columns={"week_label": "Week", "usd": "Spent (USD)",
+                             "moving_average": "4-week average (USD)"}), hide_index=True)
     with right:
-        top = charts.category_totals(rows, top=5)
+        top = charts.top_categories_with_other(rows, limit=7)
         if top.empty:
             st.info("Category insights will appear here.")
         else:
-            st.altair_chart(charts.category_bars_chart(top, "Top categories",
-                                                       "USD spent, last 30 days"),
+            st.altair_chart(charts.category_bars_chart(top, "Spending by category",
+                                                       "Top 7 categories + Other, USD"),
                             width="stretch")
             with st.expander("Show data"):
                 st.dataframe(top.rename(columns={"category": "Category", "usd": "Spent (USD)"}),

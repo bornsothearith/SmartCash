@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 import altair as alt
 import pandas as pd
+import plotly.graph_objects as go
 
 from smartcash.ui.theme import BLUE, TEAL
 
@@ -84,6 +85,70 @@ def category_totals(rows, top=None):
     out = (df[df.tx_type == "expense"].groupby("category")["usd"].sum()
            .sort_values(ascending=False).round(2).reset_index())
     return out.head(top) if top else out
+
+
+def top_categories_with_other(rows, limit=7):
+    """Largest categories plus one combined Other bar."""
+    totals = category_totals(rows)
+    if len(totals) <= limit and "Other" not in set(totals.category):
+        return totals
+    # Keep "Other" as the single catch-all bar; never create two bars with that label.
+    named = totals[totals.category != "Other"]
+    top = named.head(limit).copy()
+    remainder = float(totals[~totals.index.isin(top.index)].usd.sum())
+    if remainder:
+        top = pd.concat([top, pd.DataFrame([{"category": "Other", "usd": round(remainder, 2)}])],
+                        ignore_index=True)
+    return top
+
+
+def spending_trend(rows, start, end):
+    """Zero-filled Monday weeks and a four-week moving average."""
+    first = week_start(start)
+    last = week_start(end)
+    weeks = pd.date_range(first, last, freq="7D")
+    values = {stamp.date(): 0.0 for stamp in weeks}
+    for row in rows:
+        if row.get("tx_type") != "expense":
+            continue
+        day = date.fromisoformat(str(row["tx_date"]))
+        monday = week_start(day)
+        if monday in values:
+            values[monday] += float(row["usd"])
+    frame = pd.DataFrame({"week_start": pd.to_datetime(list(values)),
+                          "usd": [round(v, 2) for v in values.values()]})
+    frame["moving_average"] = frame.usd.rolling(4, min_periods=1).mean().round(2)
+    frame["week_label"] = [f"{d:%d %b %Y}" for d in frame.week_start]
+    return frame
+
+
+def spending_trend_chart(frame):
+    """Plotly weekly line and dashed 4-week average with exact hover values."""
+    figure = go.Figure()
+    figure.add_trace(go.Scatter(
+        x=frame["week_start"], y=frame["usd"], mode="lines+markers",
+        name="Weekly spending", line={"color": BLUE, "width": 3},
+        customdata=frame[["week_label"]],
+        hovertemplate="Week %{customdata[0]}<br>Weekly spending $%{y:.2f}<extra></extra>",
+    ))
+    figure.add_trace(go.Scatter(
+        x=frame["week_start"], y=frame["moving_average"], mode="lines+markers",
+        name="4-week moving average", line={"color": TEAL, "width": 2, "dash": "dash"},
+        customdata=frame[["week_label"]],
+        hovertemplate="Week %{customdata[0]}<br>4-week average $%{y:.2f}<extra></extra>",
+    ))
+    figure.update_layout(
+        title={"text": "Spending trend<br><sup>Weekly USD spending and 4-week moving average</sup>",
+               "x": 0},
+        height=340, margin={"l": 25, "r": 15, "t": 70, "b": 25},
+        paper_bgcolor="white", plot_bgcolor="white", hovermode="x unified",
+        legend={"orientation": "h", "y": 1.02, "x": 0},
+        xaxis={"title": "Week starting", "showgrid": False},
+        yaxis={"title": "Spending (USD)", "rangemode": "tozero", "tickprefix": "$",
+               "gridcolor": GRID},
+        font={"family": FONT, "color": INK},
+    )
+    return figure
 
 
 def forecast(weekly):

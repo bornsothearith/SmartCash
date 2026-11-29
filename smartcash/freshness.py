@@ -19,6 +19,9 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 # Each module is listed AFTER the smartcash modules it imports.
 RELOAD_ORDER = [
     "smartcash.config",
+    "smartcash.consent",
+    "smartcash.analytics",
+    "smartcash.descriptive_stats",
     "smartcash.rates",
     "smartcash.validation.transaction_validation",
     "smartcash.validation.import_validation",

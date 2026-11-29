@@ -1,4 +1,6 @@
 streamlit>=1.40
 pandas>=2.0
 pandera[pandas]>=0.20
+matplotlib>=3.8
+plotly>=5.24
 psycopg[binary]>=3.2

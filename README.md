@@ -32,6 +32,9 @@ Then click **Sign up** and make an account (use a nickname, not your real name).
 
 ## Sprint 4: clean imports and spending analytics
 
+- **SCG-29:** Labelled synthetic transactions support safe tests and exploration.
+- **SCG-24 / SCG-25:** Study permission is collected inside the Import Diary page;
+  the upload stays locked until the volunteer agrees and permission can be withdrawn.
 - **SCG-37:** Pandera checks required fields, dates, finite positive amounts,
   currencies, categories, transaction types and payment methods. Invalid rows
   remain in private raw storage, not the clean transaction table.
@@ -47,6 +50,7 @@ Then click **Sign up** and make an account (use a nickname, not your real name).
 - **SCG-43:** Synthetic-data exploration is separate from real study findings.
 - **SCG-50/51/52:** Overview contains period KPIs, weekly spending trends and
   category comparisons. All monetary analytics use USD equivalents.
+- **SCG-161:** The sprint review demonstration/submission remains a team delivery task.
 
 Install the updated requirements before restarting the app. Startup adds the
 `diary_import_keys` table without deleting existing transactions. Existing

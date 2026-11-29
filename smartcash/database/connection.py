@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS diary_import_keys (
 );
 """
 
+CONSENT_TABLE = """
+CREATE TABLE IF NOT EXISTS diary_consents (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    policy_version TEXT NOT NULL,
+    consented_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    withdrawn_at TEXT
+);
+"""
+
 
 def _add_user_id_to_old_table(conn):
     """Databases made in Sprint 1 have no user_id column. Add it.
@@ -109,6 +118,7 @@ def connect(path=None):
     conn.executescript(TABLES)
     conn.executescript(IMPORT_TABLES)
     conn.executescript(IMPORT_KEYS)
+    conn.executescript(CONSENT_TABLE)
     _add_user_id_to_old_table(conn)
     _migrate_exchange_rates(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions (user_id, tx_date)")
