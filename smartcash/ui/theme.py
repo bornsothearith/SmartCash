@@ -180,6 +180,12 @@ def rate_text(rate):
     return text
 
 
+def _amount_cell(r):
+    """Paid amount; with change (SCG-157): 'Paid $2.00, change 2,000 KHR = $1.51'."""
+    from smartcash import transactions   # late import: transactions doesn't depend on the UI
+    return transactions.amount_text(r)
+
+
 def tx_table(rows):
     """rows: dicts with tx_date, tx_type, category, payment_method, amount,
     currency, usd, rate (RateUsed or None), note."""
@@ -195,7 +201,7 @@ def tx_table(rows):
         body.append(
             f"<tr><td>{escape(r['tx_date'])}</td><td>{kind_html}</td>"
             f"<td>{escape(r['category'])}</td><td>{escape(r['payment_method'])}</td>"
-            f"<td class='num'>{escape(money(r['amount'], r['currency']))}</td>"
+            f"<td class='num'>{escape(_amount_cell(r))}</td>"
             f"<td class='num'>{usd}</td><td>{escape(r.get('note') or '')}</td></tr>")
     return (f"<div class='sc-table-wrap'><table class='sc-table'>{head}"
             f"{''.join(body)}</table></div>")

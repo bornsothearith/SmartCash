@@ -38,7 +38,35 @@ def validate_transaction(transaction, today=None):
         errors.append("Date can't be in the future.")
     if not isinstance(transaction.note, str) or len(transaction.note) > 200:
         errors.append("Note must be 200 characters or fewer.")
+    errors += _change_errors(transaction, finite_amount)
     return errors
+
+
+def _change_errors(transaction, finite_amount):
+    """SCG-157: change received back must be valid and smaller than what was paid."""
+    change = getattr(transaction, "change_amount", 0) or 0
+    if not change:
+        return []
+    if not isinstance(change, (int, float)) or not math.isfinite(change) or change < 0:
+        return ["Change can't be negative."]
+    if getattr(transaction, "tx_type", "expense") != "expense":
+        return ["Only expenses can have change."]
+    change_currency = getattr(transaction, "change_currency", "")
+    if change_currency not in CURRENCIES:
+        return ["Change currency must be USD or KHR."]
+    if change_currency == "KHR" and change != int(change):
+        return ["Riel change must be a whole number."]
+    if (not finite_amount or transaction.currency not in CURRENCIES
+            or not isinstance(transaction.tx_date, date)):
+        return []                        # the amount/currency/date error is already shown
+    from smartcash import rates          # here, so validation stays importable on its own
+    rate = rates.rate_used(transaction.tx_date).khr_per_usd
+
+    def usd(amount, currency):
+        return amount if currency == "USD" else amount / rate
+    if usd(change, change_currency) >= usd(transaction.amount, transaction.currency):
+        return ["Change must be less than the amount paid."]
+    return []
 
 
 def validate_expense(expense, today=None):

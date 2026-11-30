@@ -248,9 +248,9 @@ def test_budget_vs_actual_bar_left_and_red_when_over(app):
     blocks = {m.value.split("**")[1]: m.value 
               for m in app.main.markdown if m.value.startswith("**")}
     transport, groceries = blocks["Transport"], blocks["Groceries"]
-    assert "\$30.00 left" in transport and "sc-budget-fill green" in transport
+    assert "\\$30.00 left" in transport and "sc-budget-fill green" in transport
     assert "width:25%" in transport                         # $10 of $40 used
-    assert "\$30.00 over" in groceries and "sc-budget-fill red" in groceries
+    assert "\\$30.00 over" in groceries and "sc-budget-fill red" in groceries
     assert "width:100%" in groceries                        # bar stays full, never overflows
 
 

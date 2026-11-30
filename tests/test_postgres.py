@@ -55,6 +55,7 @@ def test_migrations_create_tables_with_right_types(pg):
     assert cols[("exchange_rates", "rate_date")] == "date"
     assert cols[("exchange_rates", "khr_per_usd")] == "numeric"
     assert cols[("budgets", "limit_usd")] == "numeric"
+    assert cols[("transactions", "change_amount")] == "numeric"          # SCG-157
     for table in ("transactions", "diary_raw", "diary_import_keys", "diary_consents", "budgets"):
         assert (table, "user_id") in cols
     names = [r["name"] for r in pg.execute("SELECT name FROM schema_migrations ORDER BY name")]

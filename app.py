@@ -200,7 +200,7 @@ def transactions_page(user_id):
     for r in rows:
         r["rate"] = (rates.rate_used(date.fromisoformat(r["tx_date"]))
                      if r["currency"] == "KHR" else None)
-        r["usd"] = tx.to_usd(r["amount"], r["currency"], r["tx_date"])
+        r["usd"] = tx.spent_usd(r)          # paid - change received (SCG-157)
     df = pd.DataFrame(rows)
     spend = df.loc[df.tx_type == "expense", "usd"].sum()
     income = df.loc[df.tx_type == "income", "usd"].sum()
@@ -221,16 +221,16 @@ def transactions_page(user_id):
     st.subheader("Manage transactions")
     for row in rows:
         label = (f"{row['tx_date']} · {row['tx_type'].capitalize()} · {row['category']} · "
-                 f"{theme.money(row['amount'], row['currency'])}")
+                 f"{tx.amount_text(row)}")
         left, middle, edit, delete = st.columns([4, 2, 1, 1], vertical_alignment="center")
         left.write(f"{row['tx_date']} · {row['tx_type'].capitalize()} · {row['category']}")
-        middle.write(theme.money(row["amount"], row["currency"]))
+        middle.write(tx.amount_text(row).replace("$", "\\$"))
         edit.button("Edit", key=f"edit-{row['id']}", on_click=start_edit, args=(row["id"],))
         delete.button("Delete", key=f"delete-{row['id']}", on_click=ask_delete, args=(row["id"],))
         if st.session_state.get("delete_id") == row["id"]:
             # Ask right under the row the user clicked, not at the bottom of the list.
             with st.container(border=True):
-                st.warning(f"Delete {label}? This can't be undone.")
+                st.warning(f"Delete {label}? This can't be undone.".replace("$", "\\$"))
                 yes, no, _ = st.columns([1, 1, 4])
                 yes.button("Yes, delete", type="primary", key=f"yes-{row['id']}",
                            on_click=confirm_delete, args=(row["id"], label))
@@ -240,10 +240,34 @@ def transactions_page(user_id):
                "transaction's day. On days with no official rate (weekends, "
                "holidays) the last earlier rate is used and its date is shown.")
 
-    export = df[["tx_date", "tx_type", "amount", "currency", "usd", "category",
-                 "payment_method", "note"]].round({"usd": 2})
+    export = df[["tx_date", "tx_type", "amount", "currency", "change_amount", "change_currency",
+                 "usd", "category", "payment_method", "note"]].round({"usd": 2})
     st.download_button("Export CSV", export.to_csv(index=False).encode("utf-8"),
                        "smartcash_transactions.csv", "text/csv")
+
+
+# ---------------- SCG-157: change received back ----------------
+def change_currency_picker(tx_type, currency, key, saved=None):
+    """Expenses only: which currency the change came back in (default: the other one).
+
+    Outside the form so the change box below switches format straight away."""
+    if tx_type != "expense":
+        return ""
+    default = saved or ("KHR" if currency == "USD" else "USD")
+    return st.radio("Change received in", tx.CURRENCIES, key=key, horizontal=True,
+                    index=tx.CURRENCIES.index(default),
+                    help="Paid $2.00 and got 2,000 KHR back? Pick KHR here and enter 2000 "
+                         "below. Leave the change at 0 if you got none.")
+
+
+def change_input(change_currency, value):
+    """The change amount box (expenses only); 0 means no change."""
+    if not change_currency:
+        return 0.0
+    return st.number_input(
+        f"Change received ({change_currency}, optional)", min_value=0.0, value=value,
+        step=0.25 if change_currency == "USD" else 500.0,
+        format="%.2f" if change_currency == "USD" else "%.0f")
 
 
 # ---------------- SCG-31: Add transaction ----------------
@@ -258,8 +282,9 @@ def add_page(user_id):
         c1, c2 = st.columns(2)
         currency = c1.radio("Currency", tx.CURRENCIES, horizontal=True)
         tx_date = c2.date_input("Date", value=date.today(), max_value=date.today())
+        change_currency = change_currency_picker(tx_type, currency, "add-change-cur")
         rate = rates.rate_used(tx_date)
-        if currency == "KHR":
+        if "KHR" in (currency, change_currency):
             st.markdown(f"<div class='sc-note'><b>Rate used</b>{theme.rate_text(rate)}"
                         " · National Bank of Cambodia</div>", unsafe_allow_html=True)
 
@@ -279,10 +304,12 @@ def add_page(user_id):
                                    tx.PAYMENT_METHODS)
             note = c6.text_input("Note (optional)", max_chars=200,
                                  placeholder="e.g. lunch near campus")
+            change = change_input(change_currency, 0.0)
             saved = st.form_submit_button("Save transaction", type="primary")
 
     if saved:
-        transaction = tx.Transaction(tx_date, tx_type, amount, currency, category, payment, note)
+        transaction = tx.Transaction(tx_date, tx_type, amount, currency, category, payment, note,
+                                     change, change_currency if change else "")
         problems = tx.validate_transaction(transaction)
         if problems:
             for p in problems:
@@ -290,7 +317,11 @@ def add_page(user_id):
         else:
             tx.add_transaction(conn, user_id, transaction)
             shown = theme.money(amount, currency)
-            if currency == "KHR":
+            if change:
+                shown = tx.amount_text({"amount": amount, "currency": currency,
+                                        "change_amount": change, "change_currency": change_currency,
+                                        "tx_date": tx_date})
+            elif currency == "KHR":
                 shown += f" (≈ ${tx.to_usd(amount, currency, tx_date):,.2f} at {theme.rate_text(rate)})"
             # "\$" so Streamlit doesn't read "$...$" as a maths formula
             st.success(f"Saved: {shown} on {category}.".replace("$", "\\$"))
@@ -316,6 +347,8 @@ def edit_page(user_id):
                             index=tx.CURRENCIES.index(row["currency"]), horizontal=True)
         tx_date = c2.date_input("Date", date.fromisoformat(row["tx_date"]),
                                 max_value=date.today(), key=f"{k}-date")
+        change_currency = change_currency_picker(tx_type, currency, f"{k}-change-cur",
+                                                 row.get("change_currency"))
         categories = tx.INCOME_CATEGORIES if tx_type == "income" else tx.EXPENSE_CATEGORIES
         with st.form(f"{k}-form", border=False):
             c3, c4 = st.columns(2)
@@ -332,9 +365,11 @@ def edit_page(user_id):
                 index=(tx.PAYMENT_METHODS.index(row["payment_method"])
                        if row["payment_method"] in tx.PAYMENT_METHODS else 0))
             note = c6.text_input("Note (optional)", value=row.get("note") or "", max_chars=200)
+            change = change_input(change_currency, float(row.get("change_amount") or 0))
             saved = st.form_submit_button("Save changes", type="primary")
     if saved:
-        updated = tx.Transaction(tx_date, tx_type, amount, currency, category, payment, note)
+        updated = tx.Transaction(tx_date, tx_type, amount, currency, category, payment, note,
+                                 change, change_currency if change else "")
         problems = tx.validate_transaction(updated)
         if problems:
             for problem in problems:
@@ -430,7 +465,7 @@ def _prepared_rows(user_id, start=None, end=None, categories=None):
     """Return this user's rows with a USD value for dashboard screens."""
     rows = tx.filter_transactions(conn, user_id, start, end, categories)
     for row in rows:
-        row["usd"] = tx.to_usd(row["amount"], row["currency"], row["tx_date"])
+        row["usd"] = tx.spent_usd(row)      # paid - change received (SCG-157)
     return rows
 
 

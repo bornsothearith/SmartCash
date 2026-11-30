@@ -9,10 +9,14 @@ def _totals(conn, user_id, start, end, categories=None):
     categories (SCG-53): only count rows in these categories; empty/None = all."""
     categories = list(categories or [])
     cat_sql = (f" AND t.category IN ({','.join('?' * len(categories))})" if categories else "")
-    usd = """CASE WHEN t.currency = 'USD' THEN t.amount ELSE t.amount /
-        COALESCE((SELECT e.khr_per_usd FROM exchange_rates e
+    rate = """COALESCE((SELECT e.khr_per_usd FROM exchange_rates e
                   WHERE e.rate_date <= t.tx_date
-                  ORDER BY e.rate_date DESC LIMIT 1), 4100.0) END"""
+                  ORDER BY e.rate_date DESC LIMIT 1), 4100.0)"""
+    # SCG-157: spent = paid - change received back, both in USD at that day's rate.
+    usd = f"""(CASE WHEN t.currency = 'USD' THEN t.amount ELSE t.amount / {rate} END
+        - CASE WHEN t.change_amount = 0 THEN 0
+               WHEN t.change_currency = 'USD' THEN t.change_amount
+               ELSE t.change_amount / {rate} END)"""
     row = conn.execute(
         f"""SELECT
           COALESCE(SUM(CASE WHEN t.tx_type='income' THEN {usd} ELSE 0 END),0) AS income,

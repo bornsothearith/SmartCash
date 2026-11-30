@@ -26,11 +26,14 @@ from smartcash.database.connection import connect_postgres  # noqa: E402
 TABLES = {   # table -> columns to copy (same names in both databases)
     "users": ["id", "username", "password_hash", "failed_logins", "locked_until", "created_at"],
     "transactions": ["id", "user_id", "tx_date", "tx_type", "amount", "currency", "category",
-                     "payment_method", "note", "is_demo", "created_at"],
+                     "payment_method", "note", "is_demo", "created_at",
+                     "change_amount", "change_currency"],
     "diary_raw": ["id", "batch_id", "user_id", "row_number", "payload", "status", "reason"],
     "diary_import_keys": ["fingerprint", "user_id"],
     "budgets": ["user_id", "month", "category", "limit_usd"],
 }
+
+DEFAULTS = {"change_amount": 0, "change_currency": None}   # columns added after Sprint 4
 
 
 def read_sqlite(path):
@@ -42,7 +45,11 @@ def read_sqlite(path):
         if table not in have:
             data[table] = []
             continue
-        rows = [dict(r) for r in src.execute(f"SELECT {', '.join(cols)} FROM {table}")]
+        # Older SQLite files may miss newer columns (e.g. SCG-157 change): use their defaults.
+        have_cols = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
+        found = [c for c in cols if c in have_cols]
+        rows = [{**DEFAULTS, **dict(r)}
+                for r in src.execute(f"SELECT {', '.join(found)} FROM {table}")]
         if table == "transactions":
             # Sprint 1 rows have no owner: nobody can see them, so don't copy them.
             rows = [r for r in rows if r["user_id"] is not None]

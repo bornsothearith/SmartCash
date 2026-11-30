@@ -2,7 +2,7 @@
 
 The tables that exist **today** in the hosted PostgreSQL database (SCG-35).
 They are created by the files in `migrations/` (001 core tables, 002 diary import,
-003 diary consent, 004 budgets).
+003 diary consent, 004 budgets, 005 change received on a payment).
 Local development uses the same tables in SQLite (`data/smartcash.db`).
 We grow this diagram when a new migration adds a table.
 
@@ -34,6 +34,8 @@ erDiagram
         TEXT note "optional, max 200"
         SMALLINT is_demo "1 = fake demo row"
         TIMESTAMPTZ created_at
+        NUMERIC change_amount "change received back, 0 = none (SCG-157)"
+        TEXT change_currency "USD or KHR; spent = paid - change in USD"
     }
     exchange_rates {
         DATE rate_date PK "every day, no gaps"

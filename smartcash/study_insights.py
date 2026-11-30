@@ -16,15 +16,16 @@ DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 def group_expenses(conn):
     """(frame with tx_date, category, usd; number of people with expenses)."""
     rows = conn.execute(
-        "SELECT user_id, tx_date, amount, currency, category FROM transactions "
+        "SELECT user_id, tx_date, amount, currency, change_amount, change_currency, category "
+        "FROM transactions "
         "WHERE tx_type='expense' AND user_id IS NOT NULL"
     ).fetchall()
     if not rows:
         return pd.DataFrame(columns=["tx_date", "category", "usd"]), 0
-    frame = pd.DataFrame([dict(r) for r in rows])
+    records = [dict(r) for r in rows]
+    frame = pd.DataFrame(records)
+    frame["usd"] = [tx.spent_usd(r) for r in records]          # paid - change (SCG-157)
     frame["tx_date"] = [date.fromisoformat(str(d)[:10]) for d in frame.tx_date]
-    frame["usd"] = [tx.to_usd(float(a), c, d)
-                    for a, c, d in zip(frame.amount, frame.currency, frame.tx_date)]
     people = frame.user_id.nunique()
     return frame[["tx_date", "category", "usd"]], int(people)
 

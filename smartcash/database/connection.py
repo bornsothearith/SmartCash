@@ -89,6 +89,17 @@ def _add_user_id_to_old_table(conn):
         conn.execute("ALTER TABLE transactions ADD COLUMN user_id INTEGER REFERENCES users(id)")
 
 
+def _add_change_columns(conn):
+    """SCG-157: change received back (amount + currency) on each transaction."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)")}
+    if "change_amount" not in cols:
+        conn.execute("ALTER TABLE transactions ADD COLUMN change_amount REAL NOT NULL "
+                     "DEFAULT 0 CHECK (change_amount >= 0)")
+    if "change_currency" not in cols:
+        conn.execute("ALTER TABLE transactions ADD COLUMN change_currency TEXT "
+                     "CHECK (change_currency IN ('USD', 'KHR'))")
+
+
 def _migrate_exchange_rates(conn):
     """Add exchange-rate columns introduced after the first database version."""
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(exchange_rates)")}
@@ -132,6 +143,7 @@ def connect(path=None):
     conn.executescript(CONSENT_TABLE)
     conn.executescript(BUDGETS_TABLE)
     _add_user_id_to_old_table(conn)
+    _add_change_columns(conn)
     _migrate_exchange_rates(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions (user_id, tx_date)")
     conn.commit()

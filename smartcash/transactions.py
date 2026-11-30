@@ -37,6 +37,15 @@ class Transaction:
     category: str
     payment_method: str
     note: str = ""
+    # SCG-157: change received back, e.g. pay $2.00 and get 2,000 KHR back.
+    change_amount: float = 0.0
+    change_currency: str = ""
+
+
+def _change(transaction):
+    """(amount, currency) to store; (0, None) when there is no change."""
+    amount = float(getattr(transaction, "change_amount", 0) or 0)
+    return (amount, transaction.change_currency) if amount else (0.0, None)
 
 
 def add_transaction(conn, user_id, transaction: Transaction, is_demo=False, *, commit=True):
@@ -48,10 +57,12 @@ def add_transaction(conn, user_id, transaction: Transaction, is_demo=False, *, c
         raise ValueError(" ".join(errors))
     cur = conn.execute(
         "INSERT INTO transactions (user_id, tx_date, tx_type, amount, currency, category,"
-        " payment_method, note, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        " payment_method, note, is_demo, change_amount, change_currency)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         (user_id, transaction.tx_date.isoformat(), transaction.tx_type,
          float(transaction.amount), transaction.currency, transaction.category,
-         transaction.payment_method, transaction.note.strip(), int(is_demo)),
+         transaction.payment_method, transaction.note.strip(), int(is_demo),
+         *_change(transaction)),
     )
     new_transaction = cur.fetchone()
     if commit:
@@ -75,10 +86,11 @@ def update_transaction(conn, user_id, transaction_id, transaction: Transaction):
         raise ValueError(" ".join(errors))
     cur = conn.execute(
         "UPDATE transactions SET tx_date = ?, tx_type = ?, amount = ?, currency = ?,"
-        " category = ?, payment_method = ?, note = ? WHERE id = ? AND user_id = ?",
+        " category = ?, payment_method = ?, note = ?, change_amount = ?, change_currency = ?"
+        " WHERE id = ? AND user_id = ?",
         (transaction.tx_date.isoformat(), transaction.tx_type, float(transaction.amount),
          transaction.currency, transaction.category, transaction.payment_method,
-         transaction.note.strip(), transaction_id, user_id),
+         transaction.note.strip(), *_change(transaction), transaction_id, user_id),
     )
     conn.commit()
     if cur.rowcount != 1:
@@ -103,6 +115,29 @@ def to_usd(amount, currency, tx_date=None):
     if isinstance(tx_date, str):
         tx_date = date.fromisoformat(tx_date)
     return amount / rates.rate_used(tx_date).khr_per_usd
+
+
+def spent_usd(row):
+    """SCG-157: USD value of a saved row = paid - change, each at that day's rate."""
+    paid = to_usd(float(row["amount"]), row["currency"], row["tx_date"])
+    change = float(row.get("change_amount") or 0)
+    if change:
+        paid -= to_usd(change, row["change_currency"], row["tx_date"])
+    return paid
+
+
+def _plain_money(amount, currency):
+    return f"${amount:,.2f}" if currency == "USD" else f"{amount:,.0f} KHR"
+
+
+def amount_text(row):
+    """'2.00 USD', or with change: 'Paid $2.00, change 2,000 KHR = $1.51'."""
+    change = float(row.get("change_amount") or 0)
+    if not change:
+        return (f"{float(row['amount']):,.2f} USD" if row["currency"] == "USD"
+                else f"{float(row['amount']):,.0f} KHR")
+    return (f"Paid {_plain_money(float(row['amount']), row['currency'])}, change "
+            f"{_plain_money(change, row['change_currency'])} = ${spent_usd(row):,.2f}")
 
 
 def filter_transactions(conn, user_id, start=None, end=None, categories=None, tx_types=None):
