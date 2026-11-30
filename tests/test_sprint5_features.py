@@ -233,3 +233,22 @@ def test_study_page_combines_users_without_names(app):
     assert ">2<" in html                                   # two people in the group
     assert "secretname" not in html and "tester5" not in html
     assert len(app.get("vega_lite_chart")) == 3      # payday, weekday/weekend, share
+
+
+# ---------------- SCG-57 budget vs actual ----------------
+def test_budget_vs_actual_bar_left_and_red_when_over(app):
+    """Progress bar per category; amount left shown; turns red when over."""
+    c, uid = login(app)
+    month = budgets.month_key(date.today())
+    tx.add_transaction(c, uid, expense(10, "Transport"))
+    tx.add_transaction(c, uid, expense(90, "Groceries"))
+    budgets.save_budget(c, uid, month, "Transport", 40)
+    budgets.save_budget(c, uid, month, "Groceries", 60)
+    go(app, "Budgets")
+    blocks = {m.value.split("**")[1]: m.value 
+              for m in app.main.markdown if m.value.startswith("**")}
+    transport, groceries = blocks["Transport"], blocks["Groceries"]
+    assert "\$30.00 left" in transport and "sc-budget-fill green" in transport
+    assert "width:25%" in transport                         # $10 of $40 used
+    assert "\$30.00 over" in groceries and "sc-budget-fill red" in groceries
+    assert "width:100%" in groceries                        # bar stays full, never overflows
