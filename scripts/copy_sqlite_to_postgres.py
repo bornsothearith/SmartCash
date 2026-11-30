@@ -29,6 +29,7 @@ TABLES = {   # table -> columns to copy (same names in both databases)
                      "payment_method", "note", "is_demo", "created_at"],
     "diary_raw": ["id", "batch_id", "user_id", "row_number", "payload", "status", "reason"],
     "diary_import_keys": ["fingerprint", "user_id"],
+    "budgets": ["user_id", "month", "category", "limit_usd"],
 }
 
 

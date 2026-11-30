@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from smartcash import auth, config, db
+from smartcash import auth, budgets, config, db
 from smartcash import transactions as tx
 
 PW = "secret123"
@@ -235,6 +235,7 @@ def test_budgets_use_real_categories_and_show_dollars_safely(app, user):
     c, uid = user
     tx.add_transaction(c, uid, expense(20, category="Transport",
                                        days_ago=0))
+    budgets.save_budget(c, uid, budgets.month_key(date.today()), "Transport", 45)
     app.run()
     go(app, "Budgets")
     html = text(app)
@@ -245,11 +246,13 @@ def test_budgets_use_real_categories_and_show_dollars_safely(app, user):
 def test_budget_can_be_saved(app, user):
     app.run()
     go(app, "Budgets")
-    app.selectbox[0].set_value("Groceries")
+    next(s for s in app.selectbox if s.label == "Category").set_value("Groceries")
     app.number_input[0].set_value(80)
     button(app, "Save budget").click().run()
     assert any("Budget saved" in s.value for s in app.success)
     assert "Groceries" in text(app)
+    c, uid = user
+    assert budgets.list_budgets(c, uid, budgets.month_key(date.today())) == {"Groceries": 80.0}
 
 
 # ---------------- LOG OUT ----------------

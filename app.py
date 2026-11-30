@@ -2,6 +2,7 @@
 
 SCG-75 Log in / sign up        -> each user only sees their own data
 SCG-31 Add expense, SCG-33 View and filter
+SCG-53 Overview filters, SCG-54 Study insights, SCG-56 Monthly budgets
 SCG-28 Daily USD/KHR rate
 Look: docs/design/smartcash-ui-design.pdf
 """
@@ -15,7 +16,8 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import analytics, auth, config, consent, db, rates
+from smartcash import analytics, auth, budgets, config, consent, db, rates
+from smartcash import study_insights as study
 from smartcash import diary_import
 from smartcash import transactions as tx
 from smartcash.ui import charts, theme
@@ -410,35 +412,69 @@ def import_page(user_id):
             st.dataframe(pd.DataFrame(result["rejected"]), width="stretch")
 
 
-def _prepared_rows(user_id, start=None, end=None):
+def _prepared_rows(user_id, start=None, end=None, categories=None):
     """Return this user's rows with a USD value for dashboard screens."""
-    rows = tx.filter_transactions(conn, user_id, start, end)
+    rows = tx.filter_transactions(conn, user_id, start, end, categories)
     for row in rows:
         row["usd"] = tx.to_usd(row["amount"], row["currency"], row["tx_date"])
     return rows
+
+
+CUSTOM_PERIOD = "Custom dates"
+
+
+def overview_filters():
+    """SCG-53: one period + category filter that every number and chart below uses.
+
+    Returns (start, end, categories) or None while the custom dates are incomplete."""
+    today = date.today()
+    periods = analytics.month_periods(today)
+    labels = [label for label, _, _ in periods] + [CUSTOM_PERIOD]
+    with st.container(border=True):
+        f1, f2 = st.columns([1, 2])
+        choice = f1.selectbox("Period", labels, key="ov_period")
+        categories = f2.multiselect("Spending categories", tx.EXPENSE_CATEGORIES,
+                                    key="ov_categories", placeholder="All categories")
+        if choice == CUSTOM_PERIOD:
+            selected = st.date_input("Dates", value=(today - timedelta(days=29), today),
+                                     max_value=today, key="ov_dates")
+            if not isinstance(selected, (tuple, list)) or len(selected) != 2:
+                st.info("Choose both a start date and an end date.")
+                return None
+            start, end = selected
+        else:
+            _, start, end = next(p for p in periods if p[0] == choice)
+    return start, end, categories
 
 
 def overview_page(user_id):
     """Prototype overview dashboard backed by the user's transactions."""
     st.title("Overview")
     st.caption("Income, spending and savings for a period you choose.")
-    today = date.today()
-    selected = st.date_input("Period", value=(today - timedelta(days=29), today),
-                             max_value=today)
-    if not isinstance(selected, (tuple, list)) or len(selected) != 2:
-        st.info("Choose both a start date and an end date.")
+    picked = overview_filters()
+    if picked is None:
         return
-    start, end = selected
+    start, end, categories = picked
     if end < start:
         st.error("End date must be on or after start date.")
         return
+    # Income has its own categories, so the category filter only narrows spending.
     rows = _prepared_rows(user_id, start, end)
+    if categories:
+        rows = [r for r in rows if r["tx_type"] != "expense" or r["category"] in categories]
     metrics = analytics.period_metrics(conn, user_id, start, end)
     current, change = metrics["current"], metrics["change"]
+    if categories:
+        picked_spend = analytics.period_metrics(conn, user_id, start, end, categories)
+        spend_value = picked_spend["current"]["spending"]
+        spend_change = picked_spend["change"]["spending"]
+        spend_label = "Spending (selected)"
+    else:
+        spend_value, spend_change, spend_label = current["spending"], change["spending"], "Spending"
     cols = st.columns(4)
     cards = [
         ("Income", current["income"], change["income"], False),
-        ("Spending", current["spending"], change["spending"], False),
+        (spend_label, spend_value, spend_change, False),
         ("Net cash flow", current["net"], change["net"], False),
         ("Savings rate", current["savings_rate"], change["savings_rate"], True),
     ]
@@ -446,12 +482,17 @@ def overview_page(user_id):
         display = f"{value:.1f}%" if percent else f"${value:,.2f}"
         column.metric(label, display)
         column.caption(analytics.change_text(delta, percentage_points=percent))
-    st.caption(f"Compared with equal period {metrics['previous_start']:%d %b %Y}–"
-               f"{metrics['previous_end']:%d %b %Y}. Values use transaction-date exchange rates.")
+    st.caption(f"{start:%d %b %Y}–{end:%d %b %Y}, compared with equal period "
+               f"{metrics['previous_start']:%d %b %Y}–{metrics['previous_end']:%d %b %Y}. "
+               "Values use transaction-date exchange rates.")
+    if categories:
+        st.caption(f"Showing spending in {', '.join(categories)} only. "
+                   "Income, net cash flow and savings rate always count all categories.")
     left, right = st.columns([1.2, 1])
     with left:
-        if not rows:
-            st.info("Add or import transactions to see your weekly spending.")
+        if not any(r["tx_type"] == "expense" for r in rows):
+            st.info("No spending matches these filters. Pick another period or category, "
+                    "or add a transaction.")
         else:
             weekly = charts.spending_trend(rows, start, end)
             st.plotly_chart(charts.spending_trend_chart(weekly), width="stretch")
@@ -462,7 +503,7 @@ def overview_page(user_id):
     with right:
         top = charts.top_categories_with_other(rows, limit=7)
         if top.empty:
-            st.info("Category insights will appear here.")
+            st.info("Category totals will appear here when there is spending.")
         else:
             st.altair_chart(charts.category_bars_chart(top, "Spending by category",
                                                        "Top 7 categories + Other, USD"),
@@ -472,38 +513,79 @@ def overview_page(user_id):
                              hide_index=True)
 
 
+def remove_budget(month, category):
+    # Only remember the choice; the page deletes it with this run's connection.
+    st.session_state.do_remove_budget = (month, category)
+
+
 def budgets_page(user_id):
-    """Budget screen matching the prototype with local budget limits."""
+    """SCG-56: monthly category budgets saved in the database (free plan: up to 3)."""
     st.title("Monthly budgets")
-    st.caption("Set limits by category and see what is left this month (USD).")
-    st.caption("Budgets are kept until you log out. Saving them for good comes with the Budgets story.")
-    # Must be real category names, or the spending never matches and shows $0.
-    defaults = {"Food & drinks": 120, "Transport": 45,
-                "Shopping & personal care": 30, "Entertainment & social": 35}
-    budgets = st.session_state.setdefault("budgets", defaults.copy())
-    with st.expander("Add or update a budget"):
+    st.caption("Set spending limits by category and see what is left (USD). "
+               f"Free accounts can set up to {budgets.FREE_BUDGET_LIMIT} budgets a month.")
+    today = date.today()
+    this_month = budgets.month_key(today)
+    next_month = budgets.month_key(budgets.month_end(this_month) + timedelta(days=1))
+    months = [next_month, this_month]
+    previous = budgets.month_start(this_month)
+    for _ in range(5):
+        previous = (previous - timedelta(days=1)).replace(day=1)
+        months.append(budgets.month_key(previous))
+    month = st.selectbox("Month", months, index=1, key="budget_month",
+                         format_func=lambda m: f"{budgets.month_start(m):%B %Y}")
+
+    pending = st.session_state.pop("do_remove_budget", None)
+    if pending:
+        budgets.delete_budget(conn, user_id, *pending)
+        st.session_state.flash = f"Removed the {pending[1]} budget."
+    show_flash()
+
+    saved = budgets.list_budgets(conn, user_id, month)
+    full = len(saved) >= budgets.FREE_BUDGET_LIMIT
+    with st.expander("Add or update a budget", expanded=not saved):
+        if full:
+            st.caption(f"You have {budgets.FREE_BUDGET_LIMIT} of {budgets.FREE_BUDGET_LIMIT} "
+                       "budgets this month. You can change their limits, or remove one to add "
+                       "another category.")
         with st.form("budget_form"):
-            category = st.selectbox("Category", tx.EXPENSE_CATEGORIES)
+            options = list(saved) if full else tx.EXPENSE_CATEGORIES
+            category = st.selectbox("Category", options)
             limit = st.number_input("Monthly limit (USD)", min_value=1.0,
-                                    value=float(budgets.get(category, 50.0)), step=5.0)
-            saved = st.form_submit_button("Save budget", type="primary")
-        if saved:
-            budgets[category] = limit
-            st.success(f"Budget saved for {category}.")
-    rows = _prepared_rows(user_id, date.today().replace(day=1), date.today())
+                                    value=float(saved.get(category, 50.0)), step=5.0)
+            submitted = st.form_submit_button("Save budget", type="primary")
+        if submitted:
+            try:
+                budgets.save_budget(conn, user_id, month, category, limit)
+            except ValueError as problem:
+                st.error(str(problem))
+            else:
+                # Rerun so the list, the counter and the form's choices all show the new budget.
+                st.session_state.flash = f"Budget saved for {category}."
+                st.rerun()
+
+    if not saved:
+        st.info("No budgets for this month yet. Add one above.")
+        return
+    st.caption(f"{len(saved)} of {budgets.FREE_BUDGET_LIMIT} budgets used.")
+    end = min(today, budgets.month_end(month))
+    rows = (_prepared_rows(user_id, budgets.month_start(month), end)
+            if budgets.month_start(month) <= today else [])
     spent = (pd.DataFrame(rows).query("tx_type == 'expense'").groupby("category")["usd"].sum()
              if rows else pd.Series(dtype=float))
-    for category, limit in budgets.items():
+    for category, limit in saved.items():
         amount = float(spent.get(category, 0))
-        ratio = min(amount / limit, 1.0) if limit else 0
-        status = "Over budget" if amount > limit else ("Watch" if ratio >= .8 else "On track")
-        colour = "red" if amount > limit else ("orange" if ratio >= .8 else "green")
-        st.markdown(
-            f"**{category}** — \\${amount:,.2f} of \\${limit:,.2f}<br>"
+        status, colour, ratio = budgets.status(amount, limit)
+        left = limit - amount
+        left_text = (f"\\${left:,.2f} left" if left >= 0 else f"\\${-left:,.2f} over")
+        text_col, button_col = st.columns([6, 1], vertical_alignment="center")
+        text_col.markdown(
+            f"**{category}** — \\${amount:,.2f} of \\${limit:,.2f} · {left_text}<br>"
             f"<div class='sc-budget-track'><div class='sc-budget-fill {colour}' "
             f"style='width:{ratio * 100:.0f}%'></div></div>"
             f"<span class='sc-budget-status {colour}'>{status}</span>",
             unsafe_allow_html=True)
+        button_col.button("Remove", key=f"rm-budget-{month}-{category}",
+                          on_click=remove_budget, args=(month, category))
         st.write("")
 
 
@@ -532,31 +614,47 @@ def forecast_page(user_id):
 
 
 def study_insights_page(user_id):
-    """Anonymous-style aggregate view without individual participant records."""
+    """SCG-54: group-level findings for the lecturer, from aggregated data only."""
     st.title("Study insights")
-    st.caption("Anonymous and aggregated spending insights.")
-    rows = _prepared_rows(user_id)
-    df = pd.DataFrame([r for r in rows if r["tx_type"] == "expense"])
+    st.caption("Group-level spending patterns across everyone using SmartCash.")
     st.markdown(
-        "<div class='sc-note'><b>Privacy first</b> This view shows categories and totals only. "
-        "It does not show names, account numbers, or individual participant records.</div>",
+        "<div class='sc-note'><b>Privacy first</b> Every chart combines all users. "
+        "It shows averages and shares only: no names, notes or individual records.</div>",
         unsafe_allow_html=True)
-    if df.empty:
-        st.info("Add or import transactions to see study insights.")
+    frame, people = study.group_expenses(conn)
+    if frame.empty:
+        st.info("No spending recorded yet. Insights appear once people add transactions.")
         return
-    category_totals = df.groupby("category")["usd"].sum().sort_values(ascending=False)
+    shares = study.category_share(frame)
+    days = (frame.tx_date.max() - frame.tx_date.min()).days + 1
     st.markdown(theme.cards([
-        ("Total spending", f"${df.usd.sum():,.2f}", "aggregated USD", theme.BLUE),
-        ("Top category", str(category_totals.index[0]), "highest total", theme.TEAL),
-        ("Records analysed", str(len(df)), "expense records", theme.PURPLE),
+        ("People in the group", str(people), "users with spending", theme.BLUE),
+        ("Days covered", str(days), f"{frame.tx_date.min():%d %b %Y} – "
+                                    f"{frame.tx_date.max():%d %b %Y}", theme.TEAL),
+        ("Top category", str(shares.category.iloc[0]),
+         f"{shares.share_percent.iloc[0]:.1f}% of spending", theme.PURPLE),
     ]), unsafe_allow_html=True)
-    all_cats = charts.category_totals(rows)
-    st.altair_chart(charts.category_bars_chart(all_cats, "Spending by category",
-                                               "USD, all time, biggest first"),
-                    width="stretch")
+
+    curve = study.payday_curve(frame, people)
+    st.altair_chart(charts.payday_curve_chart(curve), width="stretch")
     with st.expander("Show data"):
-        st.dataframe(all_cats.rename(columns={"category": "Category", "usd": "Spent (USD)"}),
-                     hide_index=True)
+        st.dataframe(curve.rename(columns={"day_of_month": "Day of month",
+                                           "usd": "Average per person (USD)"}), hide_index=True)
+
+    left, right = st.columns([1, 1.4])
+    with left:
+        split = study.weekday_vs_weekend(frame, people)
+        st.altair_chart(charts.weekday_weekend_chart(split), width="stretch")
+        with st.expander("Show data"):
+            st.dataframe(split.rename(columns={"day_type": "Day type",
+                                               "usd": "Average per person (USD)"}),
+                         hide_index=True)
+    with right:
+        st.altair_chart(charts.category_share_chart(shares), width="stretch")
+        with st.expander("Show data"):
+            st.dataframe(shares.rename(columns={"category": "Category",
+                                                "usd": "Group total (USD)",
+                                                "share_percent": "Share (%)"}), hide_index=True)
 
 
 # ---------------- Main app (logged in) ----------------

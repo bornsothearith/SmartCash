@@ -67,6 +67,17 @@ CREATE TABLE IF NOT EXISTS diary_consents (
 );
 """
 
+BUDGETS_TABLE = """
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month TEXT NOT NULL,                      -- e.g. 2026-11 (SCG-56)
+    category TEXT NOT NULL,
+    limit_usd REAL NOT NULL CHECK (limit_usd > 0),
+    UNIQUE (user_id, month, category)
+);
+"""
+
 
 def _add_user_id_to_old_table(conn):
     """Databases made in Sprint 1 have no user_id column. Add it.
@@ -119,6 +130,7 @@ def connect(path=None):
     conn.executescript(IMPORT_TABLES)
     conn.executescript(IMPORT_KEYS)
     conn.executescript(CONSENT_TABLE)
+    conn.executescript(BUDGETS_TABLE)
     _add_user_id_to_old_table(conn)
     _migrate_exchange_rates(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions (user_id, tx_date)")

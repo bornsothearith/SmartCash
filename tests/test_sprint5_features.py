@@ -1,0 +1,235 @@
+"""SCG-53 Overview filters, SCG-54 Study insights, SCG-56 Monthly budgets."""
+from datetime import date, timedelta
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from smartcash import analytics, auth, budgets, config, db
+from smartcash import study_insights as study
+from smartcash import transactions as tx
+
+PW = "secret123"
+
+
+def expense(amount, category="Transport", day=None, currency="USD", tx_type="expense"):
+    return tx.Transaction(day or date.today(), tx_type, amount, currency, category, "Cash", "")
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "s5.db")
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "app.db")
+    return AppTest.from_file("../app.py", default_timeout=30)
+
+
+def login(app, name="tester5"):
+    c = db.connect()
+    uid = auth.create_user(c, name, PW, PW)
+    app.session_state["user"] = {"id": uid, "username": name}
+    return c, uid
+
+
+def go(app, page):
+    app.run()
+    app.sidebar.radio[0].set_value(page).run()
+    assert not app.exception, app.exception
+
+
+def button(app, label):
+    return next(b for b in app.button if b.label == label)
+
+
+def markdown(app):
+    return " ".join(m.value for m in app.markdown)
+
+
+def category_select(app):
+    return next(s for s in app.selectbox if s.label == "Category")
+
+
+# ---------------- SCG-56 budgets ----------------
+def test_month_helpers():
+    assert budgets.month_key(date(2026, 11, 30)) == "2026-11"
+    assert budgets.month_end("2026-12") == date(2026, 12, 31)
+    assert budgets.month_end("2028-02") == date(2028, 2, 29)
+
+
+def test_budgets_are_saved_per_month_and_user(conn):
+    a = auth.create_user(conn, "alice1", PW, PW)
+    b = auth.create_user(conn, "bobby1", PW, PW)
+    budgets.save_budget(conn, a, "2026-11", "Transport", 45)
+    budgets.save_budget(conn, a, "2026-11", "Transport", 60)        # update, not a second row
+    budgets.save_budget(conn, a, "2026-12", "Groceries", 80)
+    assert budgets.list_budgets(conn, a, "2026-11") == {"Transport": 60.0}
+    assert budgets.list_budgets(conn, a, "2026-12") == {"Groceries": 80.0}
+    assert budgets.list_budgets(conn, b, "2026-11") == {}
+    budgets.delete_budget(conn, a, "2026-11", "Transport")
+    assert budgets.list_budgets(conn, a, "2026-11") == {}
+
+
+def test_free_users_get_three_budgets_a_month(conn):
+    uid = auth.create_user(conn, "carol1", PW, PW)
+    for cat in ["Transport", "Groceries", "Education"]:
+        budgets.save_budget(conn, uid, "2026-11", cat, 10)
+    with pytest.raises(ValueError, match="up to 3"):
+        budgets.save_budget(conn, uid, "2026-11", "Health", 10)
+    budgets.save_budget(conn, uid, "2026-11", "Transport", 99)       # changing one is fine
+    budgets.save_budget(conn, uid, "2026-12", "Health", 10)          # new month, new 3
+    assert len(budgets.list_budgets(conn, uid, "2026-11")) == 3
+
+
+@pytest.mark.parametrize("category,limit", [("Allowance", 10), ("Transport", 0), ("Nope", 5)])
+def test_bad_budgets_are_rejected(conn, category, limit):
+    uid = auth.create_user(conn, "dave11", PW, PW)
+    with pytest.raises(ValueError):
+        budgets.save_budget(conn, uid, "2026-11", category, limit)
+
+
+def test_budget_status():
+    assert budgets.status(10, 100)[0] == "On track"
+    assert budgets.status(85, 100)[:2] == ("Watch", "orange")
+    assert budgets.status(120, 100) == ("Over budget", "red", 1.0)
+
+
+def test_budget_page_saves_for_good_and_stops_at_three(app):
+    c, uid = login(app)
+    go(app, "Budgets")
+    assert any("No budgets" in i.value for i in app.info)
+    for cat in ["Transport", "Groceries", "Education"]:
+        category_select(app).set_value(cat)
+        app.number_input[0].set_value(40)
+        button(app, "Save budget").click().run()
+        assert not app.exception
+    month = budgets.month_key(date.today())
+    assert set(budgets.list_budgets(c, uid, month)) == {"Transport", "Groceries", "Education"}
+    assert "3 of 3 budgets used" in " ".join(x.value for x in app.caption)
+    # When full, the form only offers the categories that already have a budget.
+    assert set(category_select(app).options) == {"Transport", "Groceries", "Education"}
+    # Budgets survive logging out: a brand-new session still sees them.
+    again = AppTest.from_file("../app.py", default_timeout=30)
+    again.session_state["user"] = {"id": uid, "username": "tester5"}
+    go(again, "Budgets")
+    assert "Groceries" in markdown(again)
+
+
+def test_budget_can_be_removed(app):
+    c, uid = login(app)
+    budgets.save_budget(c, uid, budgets.month_key(date.today()), "Transport", 45)
+    go(app, "Budgets")
+    button(app, "Remove").click().run()
+    assert not app.exception
+    assert budgets.list_budgets(c, uid, budgets.month_key(date.today())) == {}
+
+
+def test_budget_shows_money_left(app):
+    c, uid = login(app)
+    tx.add_transaction(c, uid, expense(50, "Transport"))
+    budgets.save_budget(c, uid, budgets.month_key(date.today()), "Transport", 45)
+    go(app, "Budgets")
+    html = markdown(app)
+    assert "\\$50.00 of \\$45.00" in html and "\\$5.00 over" in html and "Over budget" in html
+
+
+# ---------------- SCG-53 overview filters ----------------
+def test_month_periods():
+    periods = analytics.month_periods(date(2026, 11, 30), months=3)
+    assert [p[0] for p in periods] == ["Last 30 days", "November 2026", "October 2026",
+                                       "September 2026"]
+    assert periods[1][1:] == (date(2026, 11, 1), date(2026, 11, 30))
+    assert periods[2][1:] == (date(2026, 10, 1), date(2026, 10, 31))
+    assert analytics.month_periods(date(2026, 11, 10), 1)[1][2] == date(2026, 11, 10)
+
+
+def test_period_metrics_category_filter(conn):
+    uid = auth.create_user(conn, "erin11", PW, PW)
+    today = date.today()
+    tx.add_transaction(conn, uid, expense(10, "Transport"))
+    tx.add_transaction(conn, uid, expense(30, "Groceries"))
+    all_ = analytics.period_metrics(conn, uid, today, today)["current"]
+    some = analytics.period_metrics(conn, uid, today, today, ["Transport"])["current"]
+    assert all_["spending"] == pytest.approx(40) and some["spending"] == pytest.approx(10)
+
+
+def test_overview_filters_update_every_card_and_chart(app):
+    c, uid = login(app)
+    tx.add_transaction(c, uid, expense(10, "Transport"))
+    tx.add_transaction(c, uid, expense(30, "Groceries"))
+    go(app, "Overview")
+    assert app.metric[1].value == "$40.00"
+    app.multiselect(key="ov_categories").set_value(["Transport"]).run()
+    assert not app.exception
+    assert app.metric[1].label == "Spending (selected)" and app.metric[1].value == "$10.00"
+    # Both charts' data tables now only hold Transport spending.
+    tables = [d.value for d in app.dataframe]
+    assert tables[0].iloc[:, 1].sum() == pytest.approx(10)
+    assert list(tables[1].Category) == ["Transport"]
+
+
+def test_overview_month_choice_hides_other_months(app):
+    c, uid = login(app)
+    old = date.today().replace(day=1) - timedelta(days=40)
+    tx.add_transaction(c, uid, expense(25, "Transport", day=old))
+    go(app, "Overview")
+    app.selectbox(key="ov_period").set_value(f"{date.today():%B %Y}").run()
+    assert app.metric[1].value == "$0.00"
+    assert any("No spending matches" in i.value for i in app.info)
+    app.selectbox(key="ov_period").set_value(f"{old:%B %Y}").run()
+    assert app.metric[1].value == "$25.00"
+
+
+def test_overview_custom_dates(app):
+    login(app)
+    go(app, "Overview")
+    app.selectbox(key="ov_period").set_value("Custom dates").run()
+    assert not app.exception and app.date_input(key="ov_dates")
+
+
+# ---------------- SCG-54 study insights ----------------
+def test_study_aggregates_whole_group(conn):
+    a = auth.create_user(conn, "fran11", PW, PW)
+    b = auth.create_user(conn, "gina11", PW, PW)
+    monday = date(2026, 11, 2)           # a Monday; Saturday is 7 Nov
+    tx.add_transaction(conn, a, expense(10, "Transport", monday))
+    tx.add_transaction(conn, b, expense(30, "Groceries", monday))
+    tx.add_transaction(conn, b, expense(20, "Groceries", monday + timedelta(days=5)))
+    tx.add_transaction(conn, a, expense(99, "Allowance", monday, tx_type="income"))  # ignored
+    frame, people = study.group_expenses(conn)
+    assert people == 2 and len(frame) == 3
+    assert set(frame.columns) == {"tx_date", "category", "usd"}     # no user ids or notes
+
+    shares = study.category_share(frame)
+    assert list(shares.category) == ["Groceries", "Transport"]
+    assert list(shares.share_percent) == [pytest.approx(83.3), pytest.approx(16.7)]
+
+    curve = study.payday_curve(frame, people).set_index("day_of_month").usd
+    assert curve[2] == pytest.approx(20)      # $40 on day 2 / 2 people
+    assert curve[7] == pytest.approx(10)
+    assert curve[4] == 0                       # days with no spending count too
+
+    split = study.weekday_vs_weekend(frame, people).set_index("day_type").usd
+    assert split["Weekday"] == pytest.approx(4)   # $40 over 5 weekdays / 2 people
+    assert split["Weekend"] == pytest.approx(10)  # $20 on the 1 weekend day (Sat) / 2 people
+
+
+def test_study_empty():
+    empty = pd.DataFrame(columns=["tx_date", "category", "usd"])
+    assert study.payday_curve(empty, 0).empty and study.category_share(empty).empty
+
+
+def test_study_page_combines_users_without_names(app):
+    c, uid = login(app)
+    other = auth.create_user(c, "secretname", PW, PW)
+    tx.load_demo_data(c, uid, n=30)
+    tx.add_transaction(c, other, expense(5, "Health"))
+    go(app, "Study Insights")
+    html = " ".join(m.value for m in app.main.markdown)   # the page, not the sidebar
+    assert ">2<" in html                                   # two people in the group
+    assert "secretname" not in html and "tester5" not in html
+    assert len(app.get("vega_lite_chart")) == 3      # payday, weekday/weekend, share

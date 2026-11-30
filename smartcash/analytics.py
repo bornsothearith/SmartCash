@@ -1,10 +1,14 @@
 """SQL-backed Sprint 4 dashboard analytics."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 
-def _totals(conn, user_id, start, end):
-    """Return income and spending in USD for one inclusive date period."""
+def _totals(conn, user_id, start, end, categories=None):
+    """Return income and spending in USD for one inclusive date period.
+
+    categories (SCG-53): only count rows in these categories; empty/None = all."""
+    categories = list(categories or [])
+    cat_sql = (f" AND t.category IN ({','.join('?' * len(categories))})" if categories else "")
     usd = """CASE WHEN t.currency = 'USD' THEN t.amount ELSE t.amount /
         COALESCE((SELECT e.khr_per_usd FROM exchange_rates e
                   WHERE e.rate_date <= t.tx_date
@@ -14,21 +18,21 @@ def _totals(conn, user_id, start, end):
           COALESCE(SUM(CASE WHEN t.tx_type='income' THEN {usd} ELSE 0 END),0) AS income,
           COALESCE(SUM(CASE WHEN t.tx_type='expense' THEN {usd} ELSE 0 END),0) AS spending
         FROM transactions t
-        WHERE t.user_id=? AND t.tx_date>=? AND t.tx_date<=?""",
-        (user_id, start.isoformat(), end.isoformat()),
+        WHERE t.user_id=? AND t.tx_date>=? AND t.tx_date<=?{cat_sql}""",
+        (user_id, start.isoformat(), end.isoformat(), *categories),
     ).fetchone()
     return float(row["income"]), float(row["spending"])
 
 
-def period_metrics(conn, user_id, start, end):
+def period_metrics(conn, user_id, start, end, categories=None):
     """Current KPIs and comparison with the immediately preceding equal period."""
     if end < start:
         raise ValueError("End date must be on or after start date.")
     days = (end - start).days + 1
     previous_end = start - timedelta(days=1)
     previous_start = previous_end - timedelta(days=days - 1)
-    income, spending = _totals(conn, user_id, start, end)
-    old_income, old_spending = _totals(conn, user_id, previous_start, previous_end)
+    income, spending = _totals(conn, user_id, start, end, categories)
+    old_income, old_spending = _totals(conn, user_id, previous_start, previous_end, categories)
 
     def values(inc, spent):
         net = inc - spent
@@ -52,3 +56,18 @@ def change_text(change, *, percentage_points=False):
     arrow, word = ("↑", "Higher") if change > 0 else ("↓", "Lower")
     amount = f"{abs(change):.1f} percentage points" if percentage_points else f"${abs(change):,.2f}"
     return f"{arrow} {word} by {amount} vs previous period"
+
+
+def month_periods(today=None, months=12):
+    """SCG-53 quick periods: [(label, start, end)] for 'Last 30 days' and recent months.
+
+    The current month ends today, so it never reaches into the future."""
+    today = today or date.today()
+    periods = [("Last 30 days", today - timedelta(days=29), today)]
+    first = today.replace(day=1)
+    for _ in range(months):
+        end = min(today, (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+                  - timedelta(days=1))
+        periods.append((f"{first:%B %Y}", first, end))
+        first = (first - timedelta(days=1)).replace(day=1)
+    return periods

@@ -268,3 +268,59 @@ def forecast_chart(weekly, fc):
                   "Weekly spending and next-week estimate",
                   "Line = actual full weeks · teal dot = estimate · shaded = likely range · "
                   "this week is left empty until it ends")
+
+
+# ---------------- SCG-54 study insights (group aggregates only) ----------------
+def payday_curve_chart(curve):
+    """Trend across the month -> one blue line, day 1 to 31."""
+    base = alt.Chart(curve).encode(
+        x=alt.X("day_of_month:Q", title="Day of the month",
+                scale=alt.Scale(domain=[1, 31], nice=False),
+                axis=alt.Axis(values=[1, 5, 10, 15, 20, 25, 31], labelColor=MUTED)),
+        y=_usd_axis("Average spent per person (USD)"),
+        tooltip=[alt.Tooltip("day_of_month:Q", title="Day of month"),
+                 alt.Tooltip("usd:Q", title="Average per person", format="$,.2f")],
+    )
+    line = base.mark_line(color=BLUE, strokeWidth=2)
+    points = base.mark_point(color=BLUE, filled=True, size=40)
+    return _style((line + points).properties(height=260), "Payday curve",
+                  "Average daily spending per person by day of the month, USD")
+
+
+def weekday_weekend_chart(frame):
+    """Two groups -> two labelled bars (blue weekday, teal weekend)."""
+    base = alt.Chart(frame).encode(
+        x=alt.X("day_type:N", title=None, sort=["Weekday", "Weekend"],
+                axis=alt.Axis(labelAngle=0, labelColor=INK, ticks=False)),
+        y=_usd_axis("Average per person per day (USD)"),
+        tooltip=[alt.Tooltip("day_type:N", title="Day type"),
+                 alt.Tooltip("usd:Q", title="Average per person", format="$,.2f")],
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4, size=70).encode(
+        color=alt.Color("day_type:N", legend=None,
+                        scale=alt.Scale(domain=["Weekday", "Weekend"], range=[BLUE, TEAL])))
+    labels = base.mark_text(dy=-8, color=INK, fontSize=12).encode(
+        text=alt.Text("usd:Q", format="$,.2f"))
+    return _style((bars + labels).properties(height=260), "Weekday vs weekend",
+                  "Average spending per person on one day, USD")
+
+
+def category_share_chart(shares):
+    """Shares of a whole -> ranked bars with the % at the end (easier to read than a pie)."""
+    names = list(CATEGORY_COLORS)
+    base = alt.Chart(shares).encode(
+        y=alt.Y("category:N", sort=list(shares.category), title=None,
+                axis=alt.Axis(labelLimit=180, labelColor=INK, ticks=False, domain=False)),
+        x=alt.X("share_percent:Q", title="Share of group spending (%)",
+                axis=alt.Axis(format=".0f", tickCount=4)),
+        tooltip=[alt.Tooltip("category:N", title="Category"),
+                 alt.Tooltip("share_percent:Q", title="Share (%)", format=".1f"),
+                 alt.Tooltip("usd:Q", title="Group total (USD)", format="$,.2f")],
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4).encode(
+        color=alt.Color("category:N", legend=None,
+                        scale=alt.Scale(domain=names, range=[CATEGORY_COLORS[n] for n in names])))
+    labels = base.mark_text(align="left", dx=6, color=INK, fontSize=12).encode(
+        text=alt.Text("share_percent:Q", format=".1f"))
+    return _style((bars + labels).properties(height=alt.Step(34)), "Category share",
+                  "% of all group spending, biggest first")
