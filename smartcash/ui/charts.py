@@ -166,6 +166,33 @@ def forecast(weekly):
             "weeks_used": len(recent)}
 
 
+def forecast_accuracy(weekly):
+    """SCG-62: how far off the same forecast WOULD have been on past weeks.
+
+    For each full week that has 4 full weeks before it, estimate it the same way
+    (average of the 4 weeks before) and compare with what was really spent.
+    Returns None until at least one past week can be checked, else
+    {"checks": frame(week_label, estimate, actual, off_by), "mae": average $ off,
+     "percent": average $ off as % of average actual spending (None if 0)}.
+    """
+    usd = list(weekly.usd)
+    checks = []
+    for i in range(4, len(usd)):
+        before = usd[i - 4:i]
+        if sum(before) == 0:          # forecast() gives no estimate then, so nothing to check
+            continue
+        estimate = round(sum(before) / 4, 2)
+        checks.append({"week_label": weekly.week_label.iloc[i], "estimate": estimate,
+                       "actual": usd[i], "off_by": round(abs(usd[i] - estimate), 2)})
+    if not checks:
+        return None
+    frame = pd.DataFrame(checks)
+    mae = round(float(frame.off_by.mean()), 2)
+    mean_actual = float(frame.actual.mean())
+    percent = round(mae / mean_actual * 100) if mean_actual else None
+    return {"checks": frame, "mae": mae, "percent": percent}
+
+
 # ---------------- charts ----------------
 def _style(chart, title, subtitle=""):
     return (chart.properties(title=alt.TitleParams(title, subtitle=subtitle or None,

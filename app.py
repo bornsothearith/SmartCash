@@ -590,27 +590,50 @@ def budgets_page(user_id):
 
 
 def forecast_page(user_id):
-    """Transparent forecast based on the trailing four weekly totals."""
+    """SCG-62: history + next-week estimate, how accurate it has been, and an estimate note."""
     st.title("Next week forecast")
     st.caption("An estimate based on your last 4 full weeks — not a promise.")
-    rows = _prepared_rows(user_id, charts.week_start(date.today()) - timedelta(weeks=8),
+    # 12 weeks of history: the chart shows the last 8, the accuracy check uses all 12.
+    rows = _prepared_rows(user_id, charts.week_start(date.today()) - timedelta(weeks=12),
                           date.today())
-    weekly, so_far = charts.weekly_totals(rows, weeks=8)
+    history, so_far = charts.weekly_totals(rows, weeks=12)
+    weekly = history.tail(8).reset_index(drop=True)
     fc = charts.forecast(weekly)
     if fc is None:
         st.info("Add at least one full week of spending to get a forecast.")
         return
+    accuracy = charts.forecast_accuracy(history)
+    if accuracy is None:
+        accuracy_card = ("Accuracy", "Not yet", "needs 5+ weeks of history", theme.PURPLE)
+    else:
+        weeks = len(accuracy["checks"])
+        share = f" (about {accuracy['percent']}%)" if accuracy["percent"] is not None else ""
+        accuracy_card = ("Usually off by", f"${accuracy['mae']:,.2f}",
+                         f"average over {weeks} past week{'s' if weeks != 1 else ''}{share}",
+                         theme.PURPLE)
     st.markdown(theme.cards([
         ("Likely spending", f"${fc['estimate']:,.2f}", "average of last 4 full weeks", theme.BLUE),
         ("Likely range", f"${fc['low']:,.0f} - ${fc['high']:,.0f}",
          "lowest to highest recent week", theme.TEAL),
+        accuracy_card,
         ("This week so far", f"${so_far:,.2f}", "week not finished", theme.AMBER),
     ]), unsafe_allow_html=True)
     st.altair_chart(charts.forecast_chart(charts.trim_leading_empty_weeks(weekly), fc),
                     width="stretch")
+    st.markdown(
+        "<div class='sc-note'><b>This is an estimate.</b> It assumes next week looks like the "
+        "last 4 weeks. Holidays, payday or one-off costs can make the real amount higher or "
+        "lower.</div>", unsafe_allow_html=True)
     with st.expander("Show data"):
         st.dataframe(weekly[["week_label", "usd"]].rename(
             columns={"week_label": "Week", "usd": "Spent (USD)"}), hide_index=True)
+    if accuracy is not None:
+        with st.expander("How accurate has it been?"):
+            st.caption("For each past week, the same method estimated it from the 4 weeks "
+                       "before. This compares that estimate with what was really spent.")
+            st.dataframe(accuracy["checks"].rename(columns={
+                "week_label": "Week", "estimate": "Estimate (USD)", "actual": "Actual (USD)",
+                "off_by": "Off by (USD)"}), hide_index=True)
 
 
 def study_insights_page(user_id):

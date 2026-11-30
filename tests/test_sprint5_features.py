@@ -252,3 +252,49 @@ def test_budget_vs_actual_bar_left_and_red_when_over(app):
     assert "width:25%" in transport                         # $10 of $40 used
     assert "\$30.00 over" in groceries and "sc-budget-fill red" in groceries
     assert "width:100%" in groceries                        # bar stays full, never overflows
+
+
+# ---------------- SCG-62 forecast page ----------------
+def _weeks(values):
+    start = date(2026, 9, 7)               # a Monday
+    return pd.DataFrame({"usd": values,
+                         "week_label": [f"week {i + 1}" for i in range(len(values))],
+                         "week_start": [start + timedelta(weeks=i) for i in range(len(values))]})
+
+
+def test_forecast_accuracy_replays_past_weeks():
+    from smartcash.ui import charts
+    acc = charts.forecast_accuracy(_weeks([10, 20, 30, 40, 50, 20]))
+    checks = acc["checks"]
+    # week 5 estimated from weeks 1-4 = 25 (actual 50); week 6 from weeks 2-5 = 35 (actual 20)
+    assert list(checks.estimate) == [25, 35] and list(checks.actual) == [50, 20]
+    assert list(checks.off_by) == [25, 15]
+    assert acc["mae"] == 20 and acc["percent"] == round(20 / 35 * 100)
+
+
+def test_forecast_accuracy_needs_history():
+    from smartcash.ui import charts
+    assert charts.forecast_accuracy(_weeks([10, 20, 30, 40])) is None
+    assert charts.forecast_accuracy(_weeks([0, 0, 0, 0, 5])) is None   # no estimate possible
+
+
+def test_forecast_page_shows_chart_accuracy_and_estimate_note(app):
+    c, uid = login(app)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    for weeks_ago, amount in enumerate([12, 20, 16, 30, 18, 25, 22, 14], start=1):
+        tx.add_transaction(c, uid, expense(amount, "Transport", monday - timedelta(weeks=weeks_ago)))
+    go(app, "Forecast")
+    html = " ".join(m.value for m in app.main.markdown)
+    assert len(app.get("vega_lite_chart")) == 1                 # history + forecast chart
+    assert "Usually off by" in html and "past weeks" in html     # accuracy
+    assert "This is an estimate." in html                        # short estimate note
+    assert any(e.label == "How accurate has it been?" for e in app.expander)
+
+
+def test_forecast_page_says_accuracy_not_yet_with_little_history(app):
+    c, uid = login(app)
+    last_sunday = date.today() - timedelta(days=date.today().weekday() + 1)
+    tx.add_transaction(c, uid, expense(12, "Transport", last_sunday))   # only last full week
+    go(app, "Forecast")
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "Not yet" in html and "This is an estimate." in html
