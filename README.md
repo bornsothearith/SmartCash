@@ -23,6 +23,15 @@ Track what students spend in US dollars (USD) and Cambodian riel (KHR).
 - **SCG-35 PostgreSQL-ready storage**: set `DATABASE_URL` to use PostgreSQL; local development continues to use SQLite when it is absent.
 - **SCG-36 Diary CSV import**: import standard diary columns, skip duplicates, and report rejected rows.
 
+## Definition of Done (SCG-83)
+A work item is **Done** only when:
+- Another team member has reviewed the code, and it's merged on GitHub
+- It works with real or test data, and the tests pass
+- The documentation is updated
+- It was shown at the sprint review, and the Product Owner accepted it
+
+Checklist version: [docs/definition-of-done.md](docs/definition-of-done.md).
+
 ## Run it
 ```
 pip install -r requirements.txt
