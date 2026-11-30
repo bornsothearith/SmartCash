@@ -261,11 +261,12 @@ def category_bars_chart(cats, title="Top categories", subtitle="USD spent, bigge
     return _style((bars + labels).properties(height=alt.Step(34)), title, subtitle)
 
 
-def forecast_chart(weekly, fc):
+def forecast_chart(weekly, fc, show_range=True):
     """Actual full weeks (blue line) + next-week estimate (teal dot) inside its likely range (shaded).
 
     The current, unfinished week is shown as a gap labelled 'This week', so the
     estimate sits on the real next week and nothing is drawn for a half week.
+    show_range=False (Free plan, SCG-64/65) leaves out the shaded likely range.
     """
     weekly = _short(weekly)
     this_week = weekly.week_start.iloc[-1] + pd.Timedelta(days=7)
@@ -291,9 +292,11 @@ def forecast_chart(weekly, fc):
     line = alt.Chart(actual).mark_line(color=BLUE, strokeWidth=2).encode(x=x, y=_usd_axis())
     points = alt.Chart(pd.concat([actual, estimate])).mark_point(filled=True, size=80).encode(
         x=x, y="usd:Q", color=colour, tooltip=tip)
-    return _style((shade + line + points).properties(height=280),
+    layers = (shade + line + points) if show_range else (line + points)
+    shaded = " · shaded = likely range" if show_range else ""
+    return _style(layers.properties(height=280),
                   "Weekly spending and next-week estimate",
-                  "Line = actual full weeks · teal dot = estimate · shaded = likely range · "
+                  f"Line = actual full weeks · teal dot = estimate{shaded} · "
                   "this week is left empty until it ends")
 
 

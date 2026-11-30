@@ -298,3 +298,80 @@ def test_forecast_page_says_accuracy_not_yet_with_little_history(app):
     go(app, "Forecast")
     html = " ".join(m.value for m in app.main.markdown)
     assert "Not yet" in html and "This is an estimate." in html
+
+
+# ---------------- SCG-64 plan switch for demo ----------------
+from smartcash import plans  # noqa: E402
+
+
+LOCK = "class='sc-lock'"    # the lock box itself, not the CSS rule
+
+
+def premium_on(app):
+    app.sidebar.toggle(key="premium_demo").set_value(True).run()
+    assert not app.exception
+
+
+def test_plan_rules():
+    assert plans.budget_limit(plans.FREE) == 3 and plans.budget_limit(plans.PREMIUM) is None
+    free = {r["Feature"]: r["Your plan"] for r in plans.feature_rows(plans.FREE)}
+    premium = {r["Feature"]: r["Your plan"] for r in plans.feature_rows(plans.PREMIUM)}
+    assert free["Forecast likely range"] == "🔒 Premium" and premium["Forecast likely range"] == "Yes"
+    assert free["Savings goals"] == "🔒 Premium"
+    assert premium["Savings goals"] == "Yes (coming soon)"     # honest: not built yet
+    assert free["Monthly category budgets"] == "Up to 3 a month"
+    assert premium["Monthly category budgets"] == "No limit"
+
+
+def test_premium_has_no_budget_limit(conn):
+    uid = auth.create_user(conn, "harry1", PW, PW)
+    cats = ["Transport", "Groceries", "Education", "Health", "Other"]
+    for cat in cats:
+        budgets.save_budget(conn, uid, "2026-11", cat, 10, max_budgets=None)
+    assert len(budgets.list_budgets(conn, uid, "2026-11")) == 5
+    with pytest.raises(ValueError, match="Premium"):
+        budgets.save_budget(conn, uid, "2026-11", "Groceries", 5) or \
+            budgets.save_budget(conn, uid, "2026-11", "Phone & internet", 5)
+
+
+def test_app_starts_free_and_toggle_switches_plan(app):
+    login(app)
+    go(app, "Plans")
+    assert app.sidebar.toggle(key="premium_demo").value is False
+    table = app.dataframe[0].value
+    assert "🔒 Premium" in set(table["Your plan"])
+    assert "no real payments" in " ".join(c.value for c in app.caption)
+    premium_on(app)
+    table = app.dataframe[0].value
+    assert "🔒 Premium" not in set(table["Your plan"])
+    assert any("**Premium**" in c.value for c in app.sidebar.caption)
+
+
+def test_forecast_range_locked_on_free_and_shown_on_premium(app):
+    c, uid = login(app)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    for weeks_ago, amount in enumerate([12, 20, 16, 30], start=1):
+        tx.add_transaction(c, uid, expense(amount, "Transport", monday - timedelta(weeks=weeks_ago)))
+    go(app, "Forecast")
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "🔒 Premium" in html and "$12 - $30" not in html and LOCK in html
+    premium_on(app)
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "$12 - $30" in html and LOCK not in html
+
+
+def test_budgets_locked_at_three_on_free_but_not_on_premium(app):
+    c, uid = login(app)
+    month = budgets.month_key(date.today())
+    for cat in ["Transport", "Groceries", "Education"]:
+        budgets.save_budget(c, uid, month, cat, 20)
+    go(app, "Budgets")
+    assert LOCK in " ".join(m.value for m in app.main.markdown)
+    premium_on(app)
+    assert LOCK not in " ".join(m.value for m in app.main.markdown)
+    category_select(app).set_value("Health")
+    app.number_input[0].set_value(15)
+    button(app, "Save budget").click().run()
+    assert not app.exception
+    assert len(budgets.list_budgets(c, uid, month)) == 4
+    assert "4 budgets (no limit on Premium)" in " ".join(x.value for x in app.caption)

@@ -105,6 +105,8 @@ table.sc-table th.num {{ text-align:right; }}
 .sc-note {{ background:#E9F6F5; border:1px solid #BFE5E2; border-radius:12px;
            padding:.7rem 1rem; color:var(--navy); font-size:.9rem; }}
 .sc-note b {{ color:var(--teal); margin-right:.5rem; }}
+.sc-lock {{ background:#F4F1FD; border:1px dashed #A99BE6; border-radius:12px;
+           padding:.6rem 1rem; color:var(--navy); font-size:.9rem; margin:.4rem 0; }}
 
 /* Responsive prototype shell */
 .sc-topbar {{ height:76px; border-bottom:1px solid var(--border); display:flex;

@@ -1,13 +1,13 @@
 """SCG-56 monthly category budgets, saved in the database per user and month.
 
-Free users may set up to FREE_BUDGET_LIMIT budgets in one month. Changing the
-limit of a category that already has a budget that month does not count again.
+Free users may set up to FREE_BUDGET_LIMIT budgets in one month; Premium has no
+limit (SCG-64). Changing the limit of a category that already has a budget that
+month does not count again.
 """
 from datetime import date
 
+from smartcash.plans import FREE_BUDGET_LIMIT
 from smartcash.validation import EXPENSE_CATEGORIES
-
-FREE_BUDGET_LIMIT = 3
 
 
 def month_key(day):
@@ -35,17 +35,19 @@ def list_budgets(conn, user_id, month):
     return {r["category"]: float(r["limit_usd"]) for r in rows}
 
 
-def save_budget(conn, user_id, month, category, limit_usd):
-    """Create or update one budget. Raises ValueError for bad input or a 4th budget."""
+def save_budget(conn, user_id, month, category, limit_usd, max_budgets=FREE_BUDGET_LIMIT):
+    """Create or update one budget. Raises ValueError for bad input or one budget too many.
+
+    max_budgets: the plan's monthly limit (None = no limit, Premium)."""
     if category not in EXPENSE_CATEGORIES:
         raise ValueError("Choose a spending category.")
     limit_usd = round(float(limit_usd), 2)
     if limit_usd <= 0:
         raise ValueError("The monthly limit must be more than $0.")
     existing = list_budgets(conn, user_id, month)
-    if category not in existing and len(existing) >= FREE_BUDGET_LIMIT:
-        raise ValueError(f"Free accounts can set up to {FREE_BUDGET_LIMIT} budgets a month. "
-                         "Remove one before adding another.")
+    if max_budgets is not None and category not in existing and len(existing) >= max_budgets:
+        raise ValueError(f"Free accounts can set up to {max_budgets} budgets a month. "
+                         "Remove one, or switch to Premium for no limit.")
     conn.execute(
         "INSERT INTO budgets (user_id, month, category, limit_usd) VALUES (?, ?, ?, ?) "
         "ON CONFLICT (user_id, month, category) DO UPDATE SET limit_usd=excluded.limit_usd",

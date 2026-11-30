@@ -3,6 +3,7 @@
 SCG-75 Log in / sign up        -> each user only sees their own data
 SCG-31 Add expense, SCG-33 View and filter
 SCG-53 Overview filters, SCG-54 Study insights, SCG-56 Monthly budgets
+SCG-62 Forecast accuracy, SCG-64 Free/Premium demo switch
 SCG-28 Daily USD/KHR rate
 Look: docs/design/smartcash-ui-design.pdf
 """
@@ -16,7 +17,7 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import analytics, auth, budgets, config, consent, db, rates
+from smartcash import analytics, auth, budgets, config, consent, db, plans, rates
 from smartcash import study_insights as study
 from smartcash import diary_import
 from smartcash import transactions as tx
@@ -42,12 +43,25 @@ def get_connection():
 conn = get_connection()
 
 PAGES = ["Overview", "Transactions", "Budgets", "Forecast", "Study Insights",
-         "Add transaction", "Import diary"]
+         "Add transaction", "Import diary", "Plans"]
 st.session_state.setdefault("page", "Transactions")
 
 
 def go_to_add():
     st.session_state.page = "Add transaction"
+
+
+# ---------------- SCG-64: Free / Premium demo switch ----------------
+def current_plan():
+    """The plan picked with the sidebar demo toggle. Free until switched; no payments."""
+    return plans.PREMIUM if st.session_state.get("premium_demo") else plans.FREE
+
+
+def show_lock(feature):
+    """Tell a Free user that this feature is Premium and how to try it."""
+    st.markdown(f"<div class='sc-lock'>🔒 <b>{theme.escape(feature)}</b> is a Premium feature. "
+                "Turn on <i>Premium plan (demo)</i> in the sidebar to try it. "
+                "No payment needed.</div>", unsafe_allow_html=True)
 
 
 # Page changes must happen in callbacks (they run BEFORE the menu is drawn).
@@ -519,10 +533,12 @@ def remove_budget(month, category):
 
 
 def budgets_page(user_id):
-    """SCG-56: monthly category budgets saved in the database (free plan: up to 3)."""
+    """SCG-56: monthly category budgets saved in the database (Free: up to 3, Premium: no limit)."""
     st.title("Monthly budgets")
-    st.caption("Set spending limits by category and see what is left (USD). "
-               f"Free accounts can set up to {budgets.FREE_BUDGET_LIMIT} budgets a month.")
+    max_budgets = plans.budget_limit(current_plan())
+    st.caption("Set spending limits by category and see what is left (USD). " + (
+        f"Free plan: up to {max_budgets} budgets a month." if max_budgets
+        else "Premium plan: as many budgets as you like."))
     today = date.today()
     this_month = budgets.month_key(today)
     next_month = budgets.month_key(budgets.month_end(this_month) + timedelta(days=1))
@@ -541,12 +557,14 @@ def budgets_page(user_id):
     show_flash()
 
     saved = budgets.list_budgets(conn, user_id, month)
-    full = len(saved) >= budgets.FREE_BUDGET_LIMIT
+    full = max_budgets is not None and len(saved) >= max_budgets
     with st.expander("Add or update a budget", expanded=not saved):
         if full:
-            st.caption(f"You have {budgets.FREE_BUDGET_LIMIT} of {budgets.FREE_BUDGET_LIMIT} "
-                       "budgets this month. You can change their limits, or remove one to add "
-                       "another category.")
+            st.caption(f"You have {max_budgets} of {max_budgets} budgets this month. You can "
+                       "change their limits, or remove one to add another category.")
+            show_lock(f"More than {max_budgets} budgets a month")
+            if len(saved) > max_budgets:
+                st.caption("Budgets added on Premium stay, but you can't add more on Free.")
         with st.form("budget_form"):
             options = list(saved) if full else tx.EXPENSE_CATEGORIES
             category = st.selectbox("Category", options)
@@ -555,7 +573,7 @@ def budgets_page(user_id):
             submitted = st.form_submit_button("Save budget", type="primary")
         if submitted:
             try:
-                budgets.save_budget(conn, user_id, month, category, limit)
+                budgets.save_budget(conn, user_id, month, category, limit, max_budgets)
             except ValueError as problem:
                 st.error(str(problem))
             else:
@@ -566,7 +584,8 @@ def budgets_page(user_id):
     if not saved:
         st.info("No budgets for this month yet. Add one above.")
         return
-    st.caption(f"{len(saved)} of {budgets.FREE_BUDGET_LIMIT} budgets used.")
+    st.caption(f"{len(saved)} of {max_budgets} budgets used." if max_budgets
+               else f"{len(saved)} budgets (no limit on Premium).")
     end = min(today, budgets.month_end(month))
     rows = (_prepared_rows(user_id, budgets.month_start(month), end)
             if budgets.month_start(month) <= today else [])
@@ -611,15 +630,20 @@ def forecast_page(user_id):
         accuracy_card = ("Usually off by", f"${accuracy['mae']:,.2f}",
                          f"average over {weeks} past week{'s' if weeks != 1 else ''}{share}",
                          theme.PURPLE)
+    premium = current_plan() == plans.PREMIUM
+    range_card = (("Likely range", f"${fc['low']:,.0f} - ${fc['high']:,.0f}",
+                   "lowest to highest recent week", theme.TEAL) if premium else
+                  ("Likely range", "🔒 Premium", "turn on Premium to see it", theme.TEAL))
     st.markdown(theme.cards([
         ("Likely spending", f"${fc['estimate']:,.2f}", "average of last 4 full weeks", theme.BLUE),
-        ("Likely range", f"${fc['low']:,.0f} - ${fc['high']:,.0f}",
-         "lowest to highest recent week", theme.TEAL),
+        range_card,
         accuracy_card,
         ("This week so far", f"${so_far:,.2f}", "week not finished", theme.AMBER),
     ]), unsafe_allow_html=True)
-    st.altair_chart(charts.forecast_chart(charts.trim_leading_empty_weeks(weekly), fc),
-                    width="stretch")
+    st.altair_chart(charts.forecast_chart(charts.trim_leading_empty_weeks(weekly), fc,
+                                          show_range=premium), width="stretch")
+    if not premium:
+        show_lock("The likely range around the forecast")
     st.markdown(
         "<div class='sc-note'><b>This is an estimate.</b> It assumes next week looks like the "
         "last 4 weeks. Holidays, payday or one-off costs can make the real amount higher or "
@@ -680,6 +704,23 @@ def study_insights_page(user_id):
                                                 "share_percent": "Share (%)"}), hide_index=True)
 
 
+def plans_page():
+    """SCG-64: what Free and Premium include, with locks on Premium features in Free mode."""
+    st.title("Plans")
+    plan = current_plan()
+    st.caption("See what each plan includes. Use the Premium plan (demo) switch in the "
+               "sidebar to try Premium. This is a demo: there are no real payments.")
+    st.markdown(theme.cards([
+        ("Your plan", plan, "switch it in the sidebar", theme.BLUE),
+        ("Free", "$0", f"core money tracking, up to {plans.FREE_BUDGET_LIMIT} budgets",
+         theme.TEAL),
+        ("Premium", "Demo", "everything in Free plus the 🔒 features", theme.PURPLE),
+    ]), unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame(plans.feature_rows(plan)), hide_index=True, width="stretch")
+    if plan == plans.FREE:
+        st.caption("🔒 = locked on Free. Turn on Premium plan (demo) to unlock.")
+
+
 # ---------------- Main app (logged in) ----------------
 def main_app(user):
     st.markdown(theme.TOPBAR, unsafe_allow_html=True)
@@ -688,6 +729,11 @@ def main_app(user):
         st.radio("Menu", PAGES, key="page", label_visibility="collapsed",
                  on_change=on_menu_change)
         st.caption("Your money workspace")
+
+        st.toggle("Premium plan (demo)", key="premium_demo",
+                  help="Switch between Free and Premium to see what upgrading gives. "
+                       "Demo only: no real payments.")
+        st.caption(f"Plan: **{current_plan()}** · demo only, no payments")
 
         with st.expander("Demo data"):
             st.caption("Fake transactions for testing, only in your account.")
@@ -718,6 +764,8 @@ def main_app(user):
         add_page(user["id"])
     elif st.session_state.page == "Import diary":
         import_page(user["id"])
+    elif st.session_state.page == "Plans":
+        plans_page()
     else:
         transactions_page(user["id"])
 
