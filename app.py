@@ -7,6 +7,7 @@ SCG-62 Forecast accuracy, SCG-64 Free/Premium demo switch
 SCG-28 Daily USD/KHR rate
 Look: docs/design/smartcash-ui-design.pdf
 """
+import os
 from datetime import date, timedelta
 
 import pandas as pd
@@ -42,8 +43,13 @@ def get_connection():
 
 conn = get_connection()
 
-PAGES = ["Overview", "Transactions", "Budgets", "Forecast", "Study Insights",
-         "Add transaction", "Import diary", "Plans"]
+# Study Insights (SCG-54) is HIDDEN for now: there are no real study participants yet,
+# and demo/synthetic data is never used for findings (SCG-29). The code is kept; see
+# docs/HANDOFF.md. Set the environment variable SMARTCASH_SHOW_STUDY_INSIGHTS=1 to show it.
+SHOW_STUDY_INSIGHTS = os.environ.get("SMARTCASH_SHOW_STUDY_INSIGHTS") == "1"
+PAGES = (["Overview", "Transactions", "Budgets", "Forecast"]
+         + (["Study Insights"] if SHOW_STUDY_INSIGHTS else [])
+         + ["Add transaction", "Import diary", "Plans"])
 st.session_state.setdefault("page", "Transactions")
 
 
@@ -820,6 +826,8 @@ def main_app(user):
     st.markdown(theme.TOPBAR, unsafe_allow_html=True)
     with st.sidebar:
         st.caption("WORKSPACE")
+        if st.session_state.get("page") not in PAGES:   # e.g. a hidden page from an old session
+            st.session_state.page = "Transactions"
         st.radio("Menu", PAGES, key="page", label_visibility="collapsed",
                  on_change=on_menu_change)
         st.caption("Your money workspace")
@@ -852,7 +860,7 @@ def main_app(user):
         budgets_page(user["id"])
     elif st.session_state.page == "Forecast":
         forecast_page(user["id"])
-    elif st.session_state.page == "Study Insights":
+    elif st.session_state.page == "Study Insights" and SHOW_STUDY_INSIGHTS:
         study_insights_page(user["id"])
     elif st.session_state.page == "Add transaction":
         add_page(user["id"])

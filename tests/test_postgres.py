@@ -234,7 +234,7 @@ def test_app_sign_up_demo_edit_delete_all_pages(app):
     _button(app, "Delete").click().run()
     _button(app, "Yes, delete").click().run()
     assert any("Deleted" in s.value for s in app.success), app.exception
-    for page in ["Overview", "Budgets", "Forecast", "Study Insights", "Add transaction",
+    for page in ["Overview", "Budgets", "Forecast", "Add transaction",
                  "Import diary", "Transactions"]:
         app.sidebar.radio[0].set_value(page).run()
         assert not app.exception, (page, app.exception)

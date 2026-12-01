@@ -90,6 +90,7 @@ def test_study_page_with_only_demo_data_shows_no_findings(tmp_path, monkeypatch)
     from streamlit.testing.v1 import AppTest
     from smartcash import auth, config, db
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")   # page is hidden by default
     conn = db.connect()
     uid = auth.create_user(conn, "demo_only", "secret123", "secret123")
     tx.reset_demo_data(conn, uid)

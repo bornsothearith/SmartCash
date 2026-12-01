@@ -12,7 +12,7 @@ from smartcash import auth, budgets, config, db
 from smartcash import transactions as tx
 
 PW = "secret123"
-PAGES = ["Overview", "Transactions", "Budgets", "Forecast", "Study Insights",
+PAGES = ["Overview", "Transactions", "Budgets", "Forecast",
          "Add transaction", "Import diary"]
 
 
@@ -292,3 +292,17 @@ def test_sidebar_starts_open_and_can_be_reopened():
     assert "display:none" not in theme.CSS.split('header[data-testid="stHeader"]')[1].split("}")[0]
     assert 'stExpandSidebarButton' in theme.CSS
     assert 'initial_sidebar_state="expanded"' in (Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8")
+
+
+def test_study_insights_is_hidden_from_the_menu(app, user):
+    """Hidden until real participants exist (see docs/HANDOFF.md); the code is kept."""
+    app.session_state["page"] = "Study Insights"          # e.g. an old browser session
+    app.run()
+    assert not app.exception and app.title[0].value == "Transactions"
+    assert "Study Insights" not in app.sidebar.radio[0].options
+
+
+def test_study_insights_can_be_switched_back_on(app, user, monkeypatch):
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")
+    app.run()
+    assert "Study Insights" in app.sidebar.radio[0].options

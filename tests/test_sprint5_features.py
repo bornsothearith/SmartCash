@@ -223,7 +223,8 @@ def test_study_empty():
     assert study.payday_curve(empty, 0).empty and study.category_share(empty).empty
 
 
-def test_study_page_combines_users_without_names(app):
+def test_study_page_combines_users_without_names(app, monkeypatch):
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")   # page is hidden by default
     c, uid = login(app)
     other = auth.create_user(c, "secretname", PW, PW)
     # Real (non-demo) rows: demo data is left out of the findings since SCG-29.
