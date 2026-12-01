@@ -346,7 +346,8 @@ def test_plan_rules():
     assert free["Forecast likely range"] == "🔒 Premium" and premium["Forecast likely range"] == "Yes"
     assert free["Savings goals"] == "🔒 Premium"
     assert premium["Savings goals"] == "Yes"                    # built in SCG-76
-    assert premium["Monthly PDF/CSV reports"] == "Yes (coming soon)"   # honest: not built yet
+    assert premium["Monthly PDF/CSV reports"] == "Yes"         # built in SCG-77
+    assert premium["Forecast by category"] == "Yes (coming soon)"     # honest: not built yet
     assert free["Monthly category budgets"] == "Up to 3 a month"
     assert premium["Monthly category budgets"] == "No limit"
 

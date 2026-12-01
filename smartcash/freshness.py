@@ -35,6 +35,7 @@ RELOAD_ORDER = [
     "smartcash.transactions",
     "smartcash.summaries",
     "smartcash.goals",
+    "smartcash.reports",
     "smartcash.plans",
     "smartcash.budgets",
     "smartcash.study_insights",

@@ -18,7 +18,7 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import analytics, auth, budgets, config, consent, db, goals, outliers, plans, rates
+from smartcash import analytics, auth, budgets, config, consent, db, goals, outliers, plans, rates, reports
 from smartcash import study_insights as study
 from smartcash import statistical_tests as stats_test
 from smartcash import diary_import
@@ -51,7 +51,7 @@ conn = get_connection()
 # and demo/synthetic data is never used for findings (SCG-29). The code is kept; see
 # docs/HANDOFF.md. Set the environment variable SMARTCASH_SHOW_STUDY_INSIGHTS=1 to show it.
 SHOW_STUDY_INSIGHTS = os.environ.get("SMARTCASH_SHOW_STUDY_INSIGHTS") == "1"
-PAGES = (["Overview", "Transactions", "Budgets", "Goals", "Forecast"]
+PAGES = (["Overview", "Transactions", "Budgets", "Goals", "Reports", "Forecast"]
          + (["Study Insights"] if SHOW_STUDY_INSIGHTS else [])
          + ["Add transaction", "Import diary", "Plans"])
 st.session_state.setdefault("page", "Transactions")
@@ -999,6 +999,56 @@ def show_outlier_summary(flagged):
 
 
 # ---------------- SCG-76: Premium savings goals ----------------
+def reports_page(user_id):
+    """SCG-77 (Premium): monthly report with KPIs, categories and budget results (PDF/CSV)."""
+    st.title("Monthly report")
+    st.caption("Your month on one page: KPIs, spending by category and budget results. "
+               "Download it as PDF or CSV to keep or share.")
+    if current_plan() != plans.PREMIUM:
+        show_lock("Monthly PDF/CSV reports")
+        return
+    month = st.selectbox("Month", reports.months_to_offer(), key="report_month",
+                         format_func=lambda m: f"{budgets.month_start(m):%B %Y}")
+    report = reports.monthly_report(conn, user_id, month)
+    if report["partial"]:
+        st.caption(f"{report['title']} isn't finished yet: the report covers "
+                   f"{report['start']:%d %b} to {report['end']:%d %b %Y}.")
+    k = report["kpis"]
+    st.markdown(theme.cards([
+        ("Income", f"${k['income']:,.2f}", "USD equivalent", theme.GREEN),
+        ("Spending", f"${k['spending']:,.2f}", "paid minus change", theme.AMBER),
+        ("Net cash flow", f"{'-' if k['net'] < 0 else ''}${abs(k['net']):,.2f}",
+         "income minus spending", theme.BLUE),
+        ("Savings rate", f"{k['savings_rate']:.1f}%", "of income", theme.TEAL),
+    ]), unsafe_allow_html=True)
+    st.markdown(reports.summary_sentence(report).replace("$", "\\$"))
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Spending by category")
+        if report["categories"]:
+            st.dataframe(pd.DataFrame(report["categories"]).rename(columns={
+                "category": "Category", "usd": "Spent (USD)", "share_percent": "Share (%)"}),
+                hide_index=True, width="stretch")
+        else:
+            st.info("No spending this month.")
+    with right:
+        st.subheader("Budget results")
+        if report["budgets"]:
+            st.dataframe(pd.DataFrame(report["budgets"]).rename(columns={
+                "category": "Category", "limit_usd": "Budget (USD)", "spent_usd": "Spent (USD)",
+                "left_usd": "Left (USD)", "used_percent": "Used (%)", "status": "Status"}),
+                hide_index=True, width="stretch")
+        else:
+            st.info("No budgets for this month. Set them on the Budgets page.")
+
+    name = f"smartcash_report_{month}"
+    pdf_col, csv_col, _ = st.columns([1, 1, 3])
+    pdf_col.download_button("Download PDF", reports.to_pdf(report), f"{name}.pdf",
+                            "application/pdf", type="primary")
+    csv_col.download_button("Download CSV", reports.to_csv(report), f"{name}.csv", "text/csv")
+
+
 GOAL_STYLE = {goals.REACHED: st.success, goals.ON_TRACK: st.success, goals.TIGHT: st.warning,
               goals.NO_HISTORY: st.info, goals.UNLIKELY: st.error, goals.PASSED: st.error}
 
@@ -1147,6 +1197,8 @@ def main_app(user):
         budgets_page(user["id"])
     elif st.session_state.page == "Goals":
         goals_page(user["id"])
+    elif st.session_state.page == "Reports":
+        reports_page(user["id"])
     elif st.session_state.page == "Forecast":
         forecast_page(user["id"])
     elif st.session_state.page == "Study Insights" and SHOW_STUDY_INSIGHTS:
