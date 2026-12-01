@@ -9,9 +9,14 @@ def _totals(conn, user_id, start, end, categories=None):
     categories (SCG-53): only count rows in these categories; empty/None = all."""
     categories = list(categories or [])
     cat_sql = (f" AND t.category IN ({','.join('?' * len(categories))})" if categories else "")
+    # Same rule as rates.rate_used() (Transactions page, charts): the rate of that day,
+    # else the latest earlier rate, else the FIRST NBC rate (SCG-55: was a fixed 4,100,
+    # so KPI cards and charts disagreed for days before the first rate).
     rate = """COALESCE((SELECT e.khr_per_usd FROM exchange_rates e
                   WHERE e.rate_date <= t.tx_date
-                  ORDER BY e.rate_date DESC LIMIT 1), 4100.0)"""
+                  ORDER BY e.rate_date DESC LIMIT 1),
+                 (SELECT e.khr_per_usd FROM exchange_rates e ORDER BY e.rate_date LIMIT 1),
+                 4100.0)"""
     # SCG-157: spent = paid - change received back, both in USD at that day's rate.
     usd = f"""(CASE WHEN t.currency = 'USD' THEN t.amount ELSE t.amount / {rate} END
         - CASE WHEN t.change_amount = 0 THEN 0
