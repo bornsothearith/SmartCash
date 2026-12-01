@@ -2,6 +2,60 @@
 
 Track what students spend in US dollars (USD) and Cambodian riel (KHR).
 
+**Live app:** https://smartcash.streamlit.app · **Code:** https://github.com/bornsothearith/SmartCash
+· **Architecture:** [docs/architecture.md](docs/architecture.md) · **Handoff:** [docs/HANDOFF.md](docs/HANDOFF.md)
+
+## Quick start (run it on your own computer, about 5 minutes)
+You need **Python 3.11 or newer** and **git**.
+
+1. **Get the code**
+   ```
+   git clone https://github.com/bornsothearith/SmartCash.git
+   cd SmartCash
+   ```
+2. **Make a virtual environment** (keeps the packages separate)
+   ```
+   python -m venv .venv
+   .venv\Scripts\activate          # Windows
+   source .venv/bin/activate       # macOS / Linux
+   ```
+3. **Install the packages**
+   ```
+   pip install -r requirements.txt pytest
+   ```
+4. **Choose the database**
+   - **Easiest: nothing to do.** Without settings the app uses a local SQLite file
+     (`data/smartcash.db`, created automatically, never on GitHub).
+   - **Hosted PostgreSQL (like the live app):** copy `.streamlit/secrets.toml.example` to
+     `.streamlit/secrets.toml` and paste your own `DATABASE_URL`. Tables are created
+     automatically from `migrations/`. Never commit `secrets.toml`.
+5. **Start the app**
+   ```
+   streamlit run app.py
+   ```
+   It opens at http://localhost:8501.
+6. **Try it:** click **Sign up** (use a nickname, not your real name), then in the sidebar open
+   **Demo data → Add demo data (3 months)** to fill the app with realistic, clearly labelled fake data.
+7. **Run the tests** (they never touch a real database)
+   ```
+   python -m pytest tests
+   ```
+   PostgreSQL tests are skipped unless `SMARTCASH_TEST_PG_URL` points to an empty throwaway
+   database (see "PostgreSQL database" below). GitHub runs the whole suite on every push (SCG-69).
+
+**Deploy:** push to `main`. Streamlit Community Cloud runs `app.py`; the database URL is in
+**Manage app → Settings → Secrets**. See the deploy checklist at the end.
+
+## Known limitations
+- **Demo with synthetic data only.** There are no real study participants (scope change, 1 Dec
+  2026, see [docs/HANDOFF.md](docs/HANDOFF.md)). Demo rows are never used for findings.
+- **Study Insights is hidden** until real participants exist (switch: `SMARTCASH_SHOW_STUDY_INSIGHTS=1`).
+- **Exchange rates end on 1 Dec 2026.** Later dates use the last NBC rate, marked "(from 01 Dec)".
+- **Premium is a demo switch.** There are no real payments.
+- **Logging in again after a page reload** is needed: Streamlit keeps the login only while the page is open.
+- **Free hosting:** the live app sleeps after a few days without visitors (click "wake up") and
+  should be rebooted after pushes that change `smartcash/` or `migrations/`.
+
 **Sprint 1**
 - **SCG-31 Add expense**: date, amount, USD or KHR, category, payment method, note. Every field is checked before saving.
 - **SCG-33 View and filter transactions**: filter by dates, categories and type; shows count and USD total.
@@ -31,13 +85,6 @@ A work item is **Done** only when:
 - It was shown at the sprint review, and the Product Owner accepted it
 
 Checklist version: [docs/definition-of-done.md](docs/definition-of-done.md).
-
-## Run it
-```
-pip install -r requirements.txt
-streamlit run app.py
-```
-Then click **Sign up** and make an account (use a nickname, not your real name).
 
 ## Sprint 4: clean imports and spending analytics
 
@@ -78,38 +125,43 @@ transactions are also checked when their file is imported for the first time
 after this upgrade. Identical legitimate purchases with all key fields equal
 are indistinguishable: use distinct notes when recording these purchases.
 
-Sprint 4 does not complete the separate SCG-35 hosted PostgreSQL/star-schema
-deployment. A live PostgreSQL connection must still be checked in that environment.
-
-## Test it
-```
-pip install pytest
-python -m pytest tests
-```
+The live app runs on hosted PostgreSQL (Neon) since SCG-35; local development uses SQLite.
 
 ## Folders
 ```
-app.py                  the Streamlit app (screens only, starts here)
-smartcash/              all the logic
-  config.py             file paths + secrets (SCG-68)
-  database/connection.py picks PostgreSQL (DATABASE_URL set) or local SQLite
-  database/postgres.py  PostgreSQL adapter + migration runner (SCG-35)
-  auth.py               sign up, log in, password hashing (SCG-75)
-  transactions.py       add, check and filter transactions (SCG-31, SCG-33)
-  rates.py              daily USD/KHR rates (SCG-28)
-  synthetic.py          fake test data (SCG-29)
-  ui/theme.py            colours, cards and table (UI design)
-  validation/            transaction and CSV validation rules
-  diary_import.py        CSV diary import and duplicate detection
-migrations/             PostgreSQL tables, one numbered .sql file per change (SCG-35)
-scripts/                copy_sqlite_to_postgres.py (move local data to PostgreSQL)
+app.py                    the Streamlit app: screens only, starts here
+smartcash/                all the logic
+  config.py               file paths + secrets (SCG-68)
+  freshness.py            reloads changed code after a push
+  database/connection.py  PostgreSQL (DATABASE_URL set) or local SQLite
+  database/postgres.py    PostgreSQL adapter + migration runner (SCG-35)
+  auth.py                 sign up, log in, password hashing (SCG-75)
+  transactions.py         add, edit, delete, filter, demo data (SCG-30..34, SCG-157)
+  rates.py                daily USD/KHR rates (SCG-28)
+  diary_import.py         CSV / Google Form import, duplicates, rejected rows (SCG-36..39)
+  validation/             transaction and CSV validation rules (SCG-37)
+  consent.py              study consent, version + time, withdraw (SCG-24)
+  analytics.py            KPI cards and period comparison (SCG-50, SCG-53)
+  budgets.py              monthly budgets and alerts (SCG-56, SCG-57, SCG-66)
+  plans.py                Free / Premium demo switch (SCG-64)
+  summaries.py            weekly and monthly summary views (SCG-42)
+  outliers.py             unusual expenses, kept or removed with a reason (SCG-44)
+  statistical_tests.py    hypothesis tests H1, H2 (SCG-45, SCG-47)
+  study_insights.py       group findings, hidden page (SCG-54)
+  descriptive_stats.py    synthetic exploration for the notebook (SCG-43)
+  synthetic.py            fake test data generator (SCG-29)
+  ui/theme.py, ui/charts.py  look, colours and charts (SCG-50..52)
+migrations/               PostgreSQL tables, one numbered .sql file per change (001-006)
+scripts/                  copy_sqlite_to_postgres.py and demo scripts
+notebooks/                SCG-43 exploration, SCG-44 outliers
 data/
-  exchange_rates.csv    NBC official rates (public, on GitHub)
-  smartcash.db          the database (NOT on GitHub)
-  synthetic/, real/     data files (NOT on GitHub)
-docs/                   diagrams, design PDF
-tests/                  one test file per story
-.streamlit/config.toml  theme colours
+  exchange_rates.csv      NBC official rates (public, on GitHub)
+  smartcash.db            local database (NOT on GitHub)
+  synthetic/, real/       data files (NOT on GitHub)
+docs/                     architecture, ERD, handoff, consent form, design, test methods
+tests/                    pytest suite (one file per area)
+.github/workflows/        runs the tests on every push and pull request (SCG-69)
+.streamlit/config.toml    theme colours
 ```
 
 ## Accounts and passwords (SCG-75)

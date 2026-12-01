@@ -34,14 +34,42 @@ What the next team (or the next sprint) needs to know. Keep it short and current
 - **Before turning it on:** recruit real volunteers who agreed in the app (SCG-24), and check that
   the minimum group size rule protects privacy.
 
-## Known issues (small, not fixed yet)
-1. **Notebook uses a fixed rate.** `smartcash/descriptive_stats.py` converts KHR at a fixed
-   4,100 KHR = $1. The app uses the daily NBC rate (SCG-28). OK for synthetic exploration only;
-   switch to `rates.rate_used(day)` before using real data.
-2. **Rejected-rows history refreshes one step late.** On *Import diary*, the "Rejected rows
+## Known bugs (small, not fixed yet)
+1. **Rejected-rows history refreshes one step late.** On *Import diary*, the "Rejected rows
    history" (and its CSV download) is built before the new import runs, so new rejected rows
    appear there only after the next page refresh. The table shown right after the import is
    already correct.
+2. **Notebook uses a fixed rate.** `smartcash/descriptive_stats.py` converts KHR at a fixed
+   4,100 KHR = $1. The app uses the daily NBC rate (SCG-28). OK for synthetic exploration only;
+   switch to `rates.rate_used(day)` before using real data.
+3. **Login is lost on page reload.** Streamlit keeps the session only while the tab is open.
+
+## Technical debt
+- **`app.py` is one large file (~900 lines).** Split it into one module per page (`pages/`).
+- **The schema is written twice:** `migrations/*.sql` (PostgreSQL) and the SQLite `CREATE TABLE`
+  text in `smartcash/database/connection.py`. Keep them in sync, or run the same migrations on SQLite.
+- **Exchange rates are added by hand** (`data/exchange_rates.csv`). NBC blocks scripts, so a
+  scheduled import needs another source or an official API.
+- **Summary views fall back to 4,100 KHR = $1** when no rate exists before a date (migration 006).
+- **One PostgreSQL connection per browser session**, no pool. Fine for ~100 users on the free plan;
+  use the Neon pooled URL or a pool for more.
+- **`smartcash/freshness.py`** (reload code after a push) is tested locally but was never proven on
+  Streamlit Cloud: still reboot the app after pushes that change `smartcash/` or `migrations/`.
+- **Old demo rows** created before 1 Dec (no "Demo:" note) still exist in Neon for some accounts.
+  "Remove demo data" deletes them.
+- **Secrets in git history** (see Security notes).
+
+## Next-version features
+- **Real participants** for the study: recruit, consent in the app, then show Study Insights.
+- **Real Premium payments** (SCG-74), only through a payment provider's sandbox first.
+- **Campus plan dashboard** (SCG-80) for student groups.
+- **Weekly diary reminders** (SCG-27).
+- **Automatic exchange-rate updates** and **remember-me login**.
+- Remaining Sprint 5 items that did not fit before the deadline are listed in the sprint report.
+
+## How to make the PDF of this file (for the LMS)
+`python scripts/make_handoff_pdf.py` writes `docs/HANDOFF.pdf` (needs `pip install markdown`
+and Google Chrome or Microsoft Edge installed).
 
 ## Security notes
 - `databse.txt` (a local database password) and `data/Jira.csv` (Jira export with team names
