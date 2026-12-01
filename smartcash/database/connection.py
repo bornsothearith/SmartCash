@@ -79,6 +79,41 @@ CREATE TABLE IF NOT EXISTS budgets (
 """
 
 
+# SCG-42 summary views (same columns as migrations/006_summary_views.sql).
+# Dropped and made again on every connect, so a changed definition always applies.
+SUMMARY_VIEWS = """
+DROP VIEW IF EXISTS monthly_totals;
+DROP VIEW IF EXISTS weekly_totals;
+DROP VIEW IF EXISTS transactions_usd;
+CREATE VIEW transactions_usd AS
+SELECT t.id, t.user_id, t.tx_date, t.tx_type, t.category,
+       (CASE WHEN t.currency = 'USD' THEN t.amount ELSE t.amount / t.khr_rate END)
+     - (CASE WHEN t.change_amount = 0 THEN 0
+             WHEN t.change_currency = 'USD' THEN t.change_amount
+             ELSE t.change_amount / t.khr_rate END) AS usd
+FROM (SELECT tr.*,
+             COALESCE((SELECT e.khr_per_usd FROM exchange_rates e
+                       WHERE e.rate_date <= tr.tx_date
+                       ORDER BY e.rate_date DESC LIMIT 1), 4100.0) AS khr_rate
+      FROM transactions tr) t;
+CREATE VIEW weekly_totals AS
+SELECT user_id,
+       date(tx_date, '-' || ((CAST(strftime('%w', tx_date) AS INTEGER) + 6) % 7) || ' days')
+           AS week_start,
+       tx_type, category,
+       ROUND(SUM(usd), 2) AS total_usd,
+       COUNT(*) AS tx_count
+FROM transactions_usd
+GROUP BY user_id, week_start, tx_type, category;
+CREATE VIEW monthly_totals AS
+SELECT user_id, strftime('%Y-%m', tx_date) AS month, tx_type, category,
+       ROUND(SUM(usd), 2) AS total_usd,
+       COUNT(*) AS tx_count
+FROM transactions_usd
+GROUP BY user_id, month, tx_type, category;
+"""
+
+
 def _add_user_id_to_old_table(conn):
     """Databases made in Sprint 1 have no user_id column. Add it.
 
@@ -146,6 +181,7 @@ def connect(path=None):
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions (user_id, tx_date)")
+    conn.executescript(SUMMARY_VIEWS)        # after the change columns exist
     conn.commit()
     if config.RATES_CSV.exists():
         rates.sync_rates(conn)

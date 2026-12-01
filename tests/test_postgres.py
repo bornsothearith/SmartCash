@@ -62,6 +62,16 @@ def test_migrations_create_tables_with_right_types(pg):
     assert names == [p.name for p in migration_files()]
 
 
+def test_summary_views_on_postgres(pg, uid):                            # SCG-42
+    from smartcash import summaries
+    monday = date(2026, 11, 2)
+    for day, amount in [(monday, 2), (monday + timedelta(days=6), 3), (monday + timedelta(days=7), 10)]:
+        tx.add_transaction(pg, uid, tx.Transaction(day, "expense", amount, "USD", "Transport", "Cash"))
+    weeks = {(r["week_start"], r["total_usd"], r["tx_count"]) for r in summaries.weekly(pg, uid)}
+    assert weeks == {("2026-11-02", 5.0, 2), ("2026-11-09", 10.0, 1)}
+    assert summaries.monthly(pg, uid, "2026-11", "2026-11")[0]["total_usd"] == 15.0
+
+
 def test_migrations_run_only_once(pg):
     assert migrate(pg) == []          # second time: nothing to do, no error
 

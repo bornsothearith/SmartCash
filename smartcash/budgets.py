@@ -63,16 +63,16 @@ def delete_budget(conn, user_id, month, category):
 
 
 def spent_by_category(conn, user_id, month, today=None):
-    """{category: USD spent} in one month up to today, paid minus change (SCG-157)."""
-    from smartcash import transactions as tx
+    """{category: USD spent} in one month, paid minus change (SCG-157).
+
+    Read from the monthly_totals view (SCG-42), so the database does the adding up.
+    Dates can't be in the future, so a month's total is also its total up to today."""
+    from smartcash import summaries
     today = today or date.today()
-    start, end = month_start(month), min(month_end(month), today)
-    if start > today:
+    if month_start(month) > today:
         return {}
-    spent = {}
-    for row in tx.filter_transactions(conn, user_id, start, end, tx_types=["expense"]):
-        spent[row["category"]] = spent.get(row["category"], 0.0) + tx.spent_usd(row)
-    return spent
+    return summaries.by_category(
+        summaries.monthly(conn, user_id, month, month, tx_type="expense"))
 
 
 # ---------------- SCG-66: Premium overspending alerts ----------------

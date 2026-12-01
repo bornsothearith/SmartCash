@@ -2,7 +2,7 @@
 
 The tables that exist **today** in the hosted PostgreSQL database (SCG-35).
 They are created by the files in `migrations/` (001 core tables, 002 diary import,
-003 diary consent, 004 budgets, 005 change received on a payment).
+003 diary consent, 004 budgets, 005 change received on a payment, 006 summary views).
 Local development uses the same tables in SQLite (`data/smartcash.db`).
 We grow this diagram when a new migration adds a table.
 
@@ -64,6 +64,18 @@ erDiagram
         NUMERIC limit_usd "14,2 - more than 0; free plan: up to 3 a month"
     }
 ```
+
+**Summary views (SCG-42)**
+
+Views are saved queries, not tables: they hold no data of their own and always show the
+current transactions. The database adds up the totals, so dashboards read a few rows
+instead of every transaction (`smartcash/summaries.py` reads them).
+
+| View | One row per | Columns |
+|---|---|---|
+| `transactions_usd` | transaction | id, user_id, tx_date, tx_type, category, usd (paid - change, NBC rate of that day) |
+| `weekly_totals` | user, week (starts Monday), type, category | user_id, week_start, tx_type, category, total_usd, tx_count |
+| `monthly_totals` | user, month (`YYYY-MM`), type, category | user_id, month, tx_type, category, total_usd, tx_count |
 
 **Notes**
 - Every table with user data has `user_id`; deleting a user deletes their rows (`ON DELETE CASCADE`).
