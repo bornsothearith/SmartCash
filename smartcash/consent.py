@@ -1,14 +1,22 @@
-"""Versioned, voluntary website consent for the spending-diary study."""
+"""Versioned, voluntary website consent for the spending-diary study (SCG-24).
 
-POLICY_VERSION = "2026-11-29"
+The full consent form is docs/consent-form.md. Ticking the box in the app = agreeing.
+"""
+
+# Change this whenever the consent text changes: everyone is then asked again.
+# 2026-12-01: added the deletion date (15 December 2026), 7-day deletion on request, contact.
+POLICY_VERSION = "2026-12-01"
+DELETION_DATE = "15 December 2026"
+CONTACT = "BORN Chansothearith (Telegram @Bornchansothearith)"
 
 
 def status(conn, user_id):
-    """Return active consent, or None when consent is absent or withdrawn."""
+    """Return active consent to the CURRENT text, or None when absent, withdrawn
+    or given to an older version of the text."""
     row = conn.execute(
         "SELECT user_id, policy_version, consented_at FROM diary_consents "
-        "WHERE user_id=? AND withdrawn_at IS NULL",
-        (user_id,),
+        "WHERE user_id=? AND withdrawn_at IS NULL AND policy_version=?",
+        (user_id, POLICY_VERSION),
     ).fetchone()
     return dict(row) if row else None
 

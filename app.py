@@ -418,7 +418,11 @@ def import_page(user_id):
             "student spending study. Records may contain date, income/expense type, amount, "
             "currency, category, payment method and an optional note. Do not enter your real "
             "name, bank details, account number, phone number or password. Results are shown "
-            "only as anonymous summaries. You can withdraw permission at any time."
+            "only as anonymous summaries. You can withdraw permission at any time.\n\n"
+            f"**Deletion:** all diary data is deleted by **{consent.DELETION_DATE}**. "
+            "Ask any time and your data is deleted within 7 days.\n\n"
+            f"**Questions or deletion requests:** {consent.CONTACT}. "
+            "Full consent form: docs/consent-form.md."
         )
         agreed = st.checkbox(
             "I understand this information and voluntarily agree to share my spending diary "
