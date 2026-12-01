@@ -308,3 +308,30 @@ def test_study_insights_can_be_switched_back_on(app, user, monkeypatch):
     monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")
     app.run()
     assert "Study Insights" in app.sidebar.radio[0].options
+
+
+# ---------------- deleting / editing a row that is already gone (live crash, 1 Dec) ----------------
+def test_double_click_yes_delete_does_not_crash(app, user):
+    """A 2nd 'Yes, delete' click (or a slow page) asks to delete a row that is already gone."""
+    c, uid = user
+    row_id = tx.add_transaction(c, uid, expense(42))
+    app.run()
+    button(app, "Delete").click().run()
+    button(app, "Yes, delete").click().run()
+    assert tx.filter_transactions(c, uid) == []
+    app.session_state["do_delete"] = (row_id, "the same row again")   # the queued 2nd click
+    app.run()
+    assert not app.exception, app.exception
+    assert app.title[0].value == "Transactions"
+
+
+def test_saving_an_edit_of_a_deleted_row_does_not_crash(app, user):
+    c, uid = user
+    row_id = tx.add_transaction(c, uid, expense(5))
+    app.run()
+    button(app, "Edit").click().run()
+    tx.delete_transaction(c, uid, row_id)            # deleted meanwhile (other tab / demo reset)
+    button(app, "Save changes").click().run()
+    assert not app.exception, app.exception
+    messages = [m.value for m in [*app.warning, *app.info, *app.error]]
+    assert any("no longer exists" in m or "not found" in m for m in messages), messages

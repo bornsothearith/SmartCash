@@ -121,8 +121,13 @@ def run_pending_delete(user_id):
     pending = st.session_state.pop("do_delete", None)
     if pending:
         tx_id, label = pending
-        tx.delete_transaction(conn, user_id, tx_id)
-        st.session_state.flash = f"Deleted {label}."
+        try:
+            tx.delete_transaction(conn, user_id, tx_id)
+            st.session_state.flash = f"Deleted {label}."
+        except ValueError:
+            # Already gone: e.g. "Yes, delete" was clicked twice while the page was saving.
+            # The goal (row deleted) is met, so say so calmly instead of crashing.
+            st.session_state.flash = "That transaction was already deleted."
 
 
 def on_menu_change():
@@ -407,7 +412,13 @@ def edit_page(user_id):
             for problem in problems:
                 st.error(problem)
         else:
-            tx.update_transaction(conn, user_id, row["id"], updated)
+            try:
+                tx.update_transaction(conn, user_id, row["id"], updated)
+            except ValueError:
+                # Deleted meanwhile (another tab, or demo data was reset): don't crash.
+                st.warning("This transaction no longer exists, so the change was not saved.")
+                st.button("← Back to transactions", key="back-after-missing", on_click=stop_edit)
+                return
             st.session_state.flash = (f"Updated: {tx_date} · {tx_type.capitalize()} · {category} · "
                                       f"{theme.money(amount, currency)}.")
             st.session_state.pop("edit_id", None)
