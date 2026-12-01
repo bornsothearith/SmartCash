@@ -1,5 +1,6 @@
 from datetime import date
 
+import pandas as pd
 import pytest
 
 from smartcash import analytics, auth, db
@@ -39,12 +40,89 @@ def test_weekly_trend_moving_average_and_zero_scale():
     assert "$%{y:.2f}" in spec["data"][0]["hovertemplate"]
 
 
-def test_top_seven_categories_plus_other_and_fixed_colors():
+def test_top_seven_categories_plus_other():
     rows = [{"tx_type": "expense", "category": f"C{i}", "usd": 10 - i} for i in range(9)]
     grouped = charts.top_categories_with_other(rows, 7)
     assert grouped.category.tolist()[-1] == "Other"
     assert len(grouped) == 8 and grouped.iloc[-1].usd == 5
-    assert charts.CATEGORY_COLORS["Transport"] == charts.CATEGORY_COLORS["Transport"]
+
+
+# ---------------- SCG-52: one fixed colour per category, the same on every page ----------------
+def _bar_colours(spec):
+    """{category: colour} exactly as the chart will draw it (read from the chart spec)."""
+    for layer in spec.get("layer", [spec]):
+        colour = layer.get("encoding", {}).get("color", {})
+        scale = colour.get("scale", {})
+        if colour.get("field") == "category" and "domain" in scale:
+            return dict(zip(scale["domain"], scale["range"]))
+    raise AssertionError("no category colour scale in this chart")
+
+
+def _drawn(spec, categories):
+    mapping = _bar_colours(spec)
+    return {c: mapping[c] for c in categories}
+
+
+SOME = ["Transport", "Food & drinks", "Groceries", "Rent & utilities"]
+
+
+def test_every_spending_category_has_a_fixed_colour():
+    assert set(tx.EXPENSE_CATEGORIES) <= set(charts.CATEGORY_COLORS)
+    assert "Other" in charts.CATEGORY_COLORS
+    # the 8 named colours are all different (the rare ones share neutral grey on purpose)
+    named = [c for c in charts.CATEGORY_COLORS.values() if c != charts.NEUTRAL]
+    assert len(named) == len(set(named)) == 8
+
+
+@pytest.mark.parametrize("make", ["bars", "share"])
+def test_each_chart_draws_the_fixed_colour(make):
+    frame = pd.DataFrame({"category": SOME, "usd": [40, 30, 20, 10],
+                          "share_percent": [40, 30, 20, 10]})
+    spec = (charts.category_bars_chart(frame) if make == "bars"
+            else charts.category_share_chart(frame)).to_dict()
+    assert _drawn(spec, SOME) == {c: charts.CATEGORY_COLORS[c] for c in SOME}
+
+
+def test_colour_follows_the_category_not_its_rank():
+    big_first = pd.DataFrame({"category": SOME, "usd": [40, 30, 20, 10]})
+    reversed_ = pd.DataFrame({"category": SOME[::-1], "usd": [40, 30, 20, 10]})   # ranks flipped
+    only_two = pd.DataFrame({"category": ["Groceries", "Transport"], "usd": [9, 1]})
+    a = _drawn(charts.category_bars_chart(big_first).to_dict(), SOME)
+    b = _drawn(charts.category_bars_chart(reversed_).to_dict(), SOME)
+    c = _drawn(charts.category_bars_chart(only_two).to_dict(), ["Groceries", "Transport"])
+    assert a == b
+    assert c == {k: a[k] for k in c}
+
+
+def test_same_category_same_colour_on_overview_and_study_pages(tmp_path, monkeypatch):
+    import json
+    from datetime import timedelta
+    from streamlit.testing.v1 import AppTest
+    from smartcash import config
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "pages.db")
+    conn = db.connect()
+    uid = auth.create_user(conn, "colours", "secret123", "secret123")
+    for i, (cat, usd) in enumerate([("Transport", 9), ("Food & drinks", 7), ("Groceries", 3)]):
+        tx.add_transaction(conn, uid, tx.Transaction(date.today() - timedelta(days=i), "expense",
+                                                     usd, "USD", cat, "Cash"))
+    app = AppTest.from_file("../app.py", default_timeout=60)
+    app.session_state["user"] = {"id": uid, "username": "colours"}
+
+    def page_colours(page):
+        app.session_state["page"] = page
+        app.run()
+        assert not app.exception, app.exception
+        for chart in app.get("vega_lite_chart"):
+            spec = json.loads(chart.proto.spec)
+            try:
+                return _drawn(spec, ["Transport", "Food & drinks", "Groceries"])
+            except (AssertionError, KeyError):
+                continue
+        raise AssertionError(f"no category chart on {page}")
+
+    overview, study = page_colours("Overview"), page_colours("Study Insights")
+    assert overview == study == {c: charts.CATEGORY_COLORS[c]
+                                 for c in ["Transport", "Food & drinks", "Groceries"]}
 
 
 def test_existing_other_is_combined_into_one_bar():
