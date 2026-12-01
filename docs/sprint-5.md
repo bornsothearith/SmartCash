@@ -46,9 +46,36 @@ Blocker log (open until fixed):
 | Feedback from the review | ___ |
 
 ## 4. Retrospective (SCG-170)
-| Went well | Went badly | We will change |
-|---|---|---|
-| ___ | ___ | ___ |
+
+### Retrospective (written by the Product Owner, 1 Dec 2026)
+
+#### What went well
+- We shipped a working live app (smartcash.streamlit.app) with real features:
+  USD/KHR transactions, budgets, goals, forecast with range, recurring
+  transactions, transfers, import with validation, and a Free/Premium demo.
+- AI-assisted development let a small team move fast. 430 automated tests and
+  GitHub Actions caught problems before they reached the live app.
+- Every story had clear acceptance criteria, and Jira is now linked to GitHub,
+  so each commit shows on its story.
+- We re-planned honestly: when real participants became unrealistic, we
+  switched to synthetic demo data and recorded the decision.
+
+#### What didn't go well
+- We started late and tried to cover four courses with one project, so the
+  scope was too big. We split it on 17 Nov.
+- We coded first and updated Jira later, so the burndown charts don't show
+  real day-to-day progress.
+- One sprint was closed early by mistake, and some stories were marked Done
+  before they were really done.
+- We skipped most stand-ups and team ceremonies; work was mostly
+  "prompt and push".
+
+#### What we'll do differently next time
+- Update Jira every day as work happens, not at the end.
+- Keep one project to one clear scope and smaller sprints.
+- Decide early whether real users are needed, and plan the time for it.
+- Hold short check-ins even when an AI writes most of the code, so the whole
+  team understands the product.
 
 ## 5. Risk register (SCG-171)
 **Draft from the code and docs (1 Dec). The team checks each line, changes the scores and adds
