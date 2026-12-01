@@ -9,6 +9,7 @@ data/synthetic/
 .env
 .env.*
 .streamlit/secrets.toml
+.venv
 
 # --- Removed in SCG-68: personal data / passwords, never commit again ---
 databse.txt
