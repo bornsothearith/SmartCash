@@ -50,3 +50,13 @@ def test_rates_table_has_no_gaps(tmp_path):
     assert all(b - a == timedelta(days=1) for a, b in zip(days, days[1:]))
     # weekends have no official rate, so some rows must be flagged as filled
     assert any(r["is_filled"] for r in rows)
+
+
+def test_rates_cover_up_to_1_december_2026():
+    """SCG-28: NBC rates added for 19 Nov - 1 Dec 2026 (presentation day uses a real rate)."""
+    r = rates.rate_used(date(2026, 12, 1))
+    assert (r.khr_per_usd, r.filled) == (4064, False)
+    assert rates.rate_for(date(2026, 11, 26), FAKE) is not None
+    # 23-25 Nov 2026 (Water Festival): no NBC rate, the last earlier one is used and flagged
+    holiday = rates.rate_used(date(2026, 11, 24))
+    assert holiday.filled and holiday.rate_date == date(2026, 11, 20)
