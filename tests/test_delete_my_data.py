@@ -47,6 +47,11 @@ def fill_everything(c, uid):
     from smartcash import goals
     goals.create_goal(c, uid, "New laptop", 500, date(2027, 6, 1), today=TODAY)  # savings_goals
     user_settings.save(c, uid, "KHR", ["Transport"])                # user_settings
+    from smartcash import recurring
+    recurring.add_rule(c, uid, recurring.Rule(                      # recurring_rules + runs
+        tx.Transaction(date(2026, 11, 1), "expense", 50, "USD", "Rent & utilities", "Cash",
+                       "rent"), "monthly"))
+    recurring.run_due(c, uid, today=TODAY)
 
 
 def test_every_table_is_filled_by_the_test(conn):

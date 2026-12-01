@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 
 # Every table that holds a user's data (all have a user_id column).
 DATA_TABLES = ["transactions", "transfers", "diary_raw", "diary_import_keys",
-               "diary_consents", "budgets", "savings_goals", "user_settings"]
+               "diary_consents", "budgets", "savings_goals", "user_settings",
+               "recurring_runs", "recurring_rules"]
 
 
 def _table_exists(conn, table):

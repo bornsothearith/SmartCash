@@ -26,6 +26,7 @@ from smartcash import transactions as tx
 from smartcash import transfers as trf
 from smartcash import user_settings
 from smartcash import my_data
+from smartcash import recurring
 from smartcash.ui import charts, theme
 
 st.set_page_config(page_title="SmartCash", page_icon="💵", layout="wide",
@@ -393,6 +394,8 @@ def add_page(user_id):
             note = c6.text_input("Note (optional)", max_chars=200,
                                  placeholder="e.g. lunch near campus")
             change = change_input(change_currency, 0.0)
+            repeat = st.selectbox("Repeat", ["Does not repeat", "Every week", "Every month"],
+                                  help="SmartCash adds the next ones for you automatically.")
             saved = st.form_submit_button("Save transaction", type="primary")
 
     if saved:
@@ -407,7 +410,15 @@ def add_page(user_id):
             watch = current_plan() == plans.PREMIUM and tx_type == "expense"
             alert_month = budgets.month_key(tx_date)
             before = month_alerts(user_id, alert_month) if watch else []
-            tx.add_transaction(conn, user_id, transaction)
+            if repeat == "Does not repeat":
+                tx.add_transaction(conn, user_id, transaction)
+            else:
+                # SCG-79: the rule creates this first entry and every later one (no duplicates).
+                frequency = "weekly" if repeat == "Every week" else "monthly"
+                recurring.add_rule(conn, user_id, recurring.Rule(transaction, frequency))
+                created = recurring.run_due(conn, user_id)
+                st.info(f"Repeats {repeat.lower()}. {created} entr{'y' if created == 1 else 'ies'} "
+                        "added up to today; the next ones are added automatically.")
             shown = theme.money(amount, currency)
             if change:
                 shown = tx.amount_text({"amount": amount, "currency": currency,
@@ -419,6 +430,7 @@ def add_page(user_id):
             st.success(f"Saved: {shown} on {category}.".replace("$", "\\$"))
             if watch:
                 show_budget_alerts(budgets.new_alerts(before, month_alerts(user_id, alert_month)))
+    recurring_section(user_id)
 
 
 def setup_panel(user_id):
@@ -461,6 +473,29 @@ def setup_panel(user_id):
         if skip.button("Skip setup", key="setup-skip"):
             user_settings.skip(conn, user_id)
             st.rerun()
+
+
+def ask_stop_rule(rule_id):
+    st.session_state.do_stop_rule = rule_id
+
+
+def recurring_section(user_id):
+    """SCG-79: the user's active recurring rules, each with a Stop button."""
+    rule_id = st.session_state.pop("do_stop_rule", None)
+    if rule_id:
+        try:
+            recurring.stop_rule(conn, user_id, rule_id)
+            st.success("Stopped. No new entries will be added for that rule.")
+        except ValueError:
+            pass
+    rules = recurring.list_rules(conn, user_id)
+    if not rules:
+        return
+    st.subheader("Your recurring entries")
+    for r in rules:
+        left, right = st.columns([5, 1], vertical_alignment="center")
+        left.write(recurring.describe(r).replace("$", "\\$"))
+        right.button("Stop", key=f"stop-rule-{r['id']}", on_click=ask_stop_rule, args=(r["id"],))
 
 
 def transfer_form(user_id):
@@ -1183,6 +1218,7 @@ def main_app(user):
 
     if user_settings.needs_setup(conn, user["id"]):
         setup_panel(user["id"])
+    recurring.run_due(conn, user["id"])        # SCG-79: add recurring entries that are due
 
     if tx.has_demo_data(conn, user["id"]):
         st.markdown("<div class='sc-demo'>🧪 <b>Demo data</b> &middot; this account shows fake "

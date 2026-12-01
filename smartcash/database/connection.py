@@ -97,6 +97,30 @@ CREATE TABLE IF NOT EXISTS deletion_log (
 );
 """
 
+RECURRING_TABLES = """
+CREATE TABLE IF NOT EXISTS recurring_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,      -- SCG-79 (same as migrations/011_recurring.sql)
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tx_type TEXT NOT NULL CHECK (tx_type IN ('expense', 'income')),
+    amount REAL NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL CHECK (currency IN ('USD', 'KHR')),
+    category TEXT NOT NULL,
+    payment_method TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    change_amount REAL NOT NULL DEFAULT 0,
+    change_currency TEXT,
+    frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'monthly')),
+    start_date TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS recurring_runs (
+    rule_id BIGINT NOT NULL REFERENCES recurring_rules(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    due_date TEXT NOT NULL,
+    PRIMARY KEY (rule_id, due_date)
+);
+"""
+
 TRANSFERS_TABLE = """
 CREATE TABLE IF NOT EXISTS transfers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,7 +240,8 @@ def connect(path=None):
     else the local SQLite file."""
     if path is None and config.database_url():
         return connect_postgres(config.database_url())
-    conn = sqlite3.connect(path or config.DB_PATH)
+    # timeout=30: wait up to 30 s for another writer instead of failing with "database is locked"
+    conn = sqlite3.connect(path or config.DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(TABLES)
@@ -228,6 +253,7 @@ def connect(path=None):
     conn.executescript(TRANSFERS_TABLE)
     conn.executescript(USER_SETTINGS_TABLE)
     conn.executescript(DELETION_LOG_TABLE)
+    conn.executescript(RECURRING_TABLES)
     _add_user_id_to_old_table(conn)
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)

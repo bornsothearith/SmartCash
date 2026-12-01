@@ -33,6 +33,7 @@ RELOAD_ORDER = [
     "smartcash.my_data",
     "smartcash.transfers",
     "smartcash.transactions",
+    "smartcash.recurring",
     "smartcash.summaries",
     "smartcash.goals",
     "smartcash.reports",
