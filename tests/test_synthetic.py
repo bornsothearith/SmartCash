@@ -65,7 +65,7 @@ def test_demo_rows_are_left_out_of_study_findings(tmp_path):
     conn, real, fake = _findings_setup(tmp_path)
     tx.add_transaction(conn, real, tx.Transaction(date(2026, 11, 3), "expense", 7, "USD",
                                                   "Transport", "Cash", "real"))
-    tx.reset_demo_data(conn, fake)          # "Add demo data" button: 60 expenses + 45 income
+    tx.reset_demo_data(conn, fake)          # "Add demo data" button: 3 months of fake data
     tx.load_demo_data(conn, real, n=10)     # demo rows of a REAL user are left out too
     frame, people = study.group_expenses(conn)
     assert people == 1                       # only the real user counts

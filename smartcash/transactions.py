@@ -160,12 +160,6 @@ def filter_transactions(conn, user_id, start=None, end=None, categories=None, tx
     return [dict(r) for r in conn.execute(sql, params)]
 
 
-# How much demo data the sidebar button adds, spread over 8 weeks so every chart has data.
-DEMO_EXPENSES = 60
-DEMO_INCOME = 45
-DEMO_DAYS = 56
-
-
 def load_demo_data(conn, user_id, n=30, seed=7, days=28, today=None):
     """Add clearly fake expenses so the list and filters can be demoed."""
     rng = random.Random(seed)
@@ -184,43 +178,111 @@ def load_demo_data(conn, user_id, n=30, seed=7, days=28, today=None):
     return n
 
 
-def load_demo_income(conn, user_id, n=DEMO_INCOME, seed=11, days=DEMO_DAYS, today=None):
-    """Add clearly fake student income: weekly allowance, part-time shifts, gifts.
+# ---------------- Presentation demo data: 3 months of realistic student life ----------------
+DEMO_BUTTON = "Add demo data (3 months)"
+DEMO_MONTHS_DAYS = 91          # 13 full weeks
 
-    - one $25 allowance every week
-    - one $100 scholarship payment
-    - the rest: part-time job shifts (most) and small gifts, in USD or KHR
+
+def _riel(rng, low, high):
+    """A realistic riel price: a whole multiple of 500."""
+    return rng.randrange(low, high + 1, 500)
+
+
+def presentation_demo_rows(today=None, seed=2026, days=DEMO_MONTHS_DAYS):
+    """Build (not save) 3 months of realistic, clearly fake student transactions.
+
+    Every note starts with "Demo:". Returns a list of Transaction objects, oldest first.
+    The same day + seed always gives the same data.
     """
     rng = random.Random(seed)
     today = today or date.today()
-    rows = [("Allowance", 25, "USD", d, "Cash") for d in range(0, days, 7)]
-    rows.append(("Scholarship", 100, "USD", min(40, days - 1), "Mobile banking / QR"))
-    while len(rows) < n:
-        cur = rng.choice(CURRENCIES)
-        if rng.random() < 0.75:
-            kind = "Part-time job"
-            amt = rng.choice([5, 8, 10]) if cur == "USD" else rng.choice([20000, 30000, 40000])
-        else:
-            kind = "Gift"
-            amt = rng.choice([5, 10]) if cur == "USD" else rng.choice([10000, 20000])
-        rows.append((kind, amt, cur, rng.randint(0, days - 1),
-                     rng.choice(["Cash", "Mobile banking / QR"])))
-    for kind, amount, currency, days_ago, received in rows[:n]:
-        add_transaction(conn, user_id, Transaction(
-            today - timedelta(days=days_ago), "income", amount, currency,
-            kind, received, "demo"), is_demo=True)
-    return min(n, len(rows))
+    rows = []
+
+    def add(day, kind, amount, currency, category, paid_with, note, change=0.0, change_cur=""):
+        rows.append(Transaction(day, kind, amount, currency, category, paid_with,
+                                f"Demo: {note}", change, change_cur))
+
+    for back in range(days - 1, -1, -1):
+        day = today - timedelta(days=back)
+        weekday = day.weekday()                       # 0 = Monday ... 6 = Sunday
+        weekend = weekday >= 5
+
+        # ---- income ----
+        if weekday == 0:
+            add(day, "income", 45, "USD", "Allowance", "Cash", "weekly allowance from family")
+        if weekday in (1, 3, 5) and rng.random() < 0.85:
+            if rng.random() < 0.5:
+                add(day, "income", rng.choice([8, 10]), "USD", "Part-time job",
+                    "Mobile banking / QR", "café shift")
+            else:
+                add(day, "income", _riel(rng, 32000, 40000), "KHR", "Part-time job", "Cash",
+                    "tutoring shift")
+        if back == 40:
+            add(day, "income", 100, "USD", "Scholarship", "Mobile banking / QR",
+                "scholarship payment")
+        if back in (60, 12):
+            add(day, "income", _riel(rng, 20000, 40000), "KHR", "Gift", "Cash", "gift from relative")
+
+        # ---- spending ----
+        if rng.random() < 0.6:
+            add(day, "expense", _riel(rng, 6000, 10000), "KHR", "Food & drinks", "Cash",
+                "breakfast noodles")
+        if rng.random() < 0.08:                       # pay in dollars, get riel back
+            add(day, "expense", 5, "USD", "Food & drinks", "Cash", "lunch, paid $5",
+                change=_riel(rng, 6000, 10000), change_cur="KHR")
+        elif rng.random() < 0.9:
+            if rng.random() < 0.5:
+                add(day, "expense", rng.choice([2.0, 2.5, 3.0]), "USD", "Food & drinks", "Cash",
+                    "lunch near campus")
+            else:
+                add(day, "expense", _riel(rng, 8000, 12000), "KHR", "Food & drinks",
+                    "Mobile banking / QR", "rice and drink")
+        if not weekend and rng.random() < 0.7:
+            add(day, "expense", _riel(rng, 4000, 8000), "KHR", "Transport",
+                rng.choice(["Cash", "Mobile banking / QR"]), "tuk-tuk to campus")
+        if weekday == 6:
+            add(day, "expense", rng.choice([8.0, 10.0, 12.0, 15.0]), "USD", "Groceries",
+                "Mobile banking / QR", "weekly groceries")
+        if day.day == 1:
+            add(day, "expense", 50, "USD", "Rent & utilities", "Mobile banking / QR", "dorm rent")
+            add(day, "expense", 5, "USD", "Phone & internet", "Mobile banking / QR", "phone top-up")
+        if day.day == 5:
+            add(day, "expense", _riel(rng, 24000, 36000), "KHR", "Rent & utilities", "Cash",
+                "electricity bill")
+        if day.day in (10, 24):
+            add(day, "expense", rng.choice([2.0, 3.0, 6.0]), "USD", "Education", "Cash",
+                "printing and books")
+        if day.day in (15, 28) and rng.random() < 0.8:
+            add(day, "expense", rng.choice([6.0, 8.0, 12.0]), "USD", "Shopping & personal care",
+                "Card", "toiletries and clothes")
+        if weekend and rng.random() < 0.5:
+            add(day, "expense", rng.choice([3.0, 4.0, 5.0]), "USD", "Entertainment & social",
+                "Cash", "coffee with friends")
+        if back in (50, 20):
+            add(day, "expense", _riel(rng, 10000, 20000), "KHR", "Health", "Cash", "pharmacy")
+        if back == 33:
+            add(day, "expense", 10, "USD", "Family, gifts & ceremonies", "Cash", "wedding gift")
+    return rows
 
 
-def reset_demo_data(conn, user_id):
-    """Remove this user's old demo rows, then add one fresh set.
+def reset_demo_data(conn, user_id, today=None):
+    """Remove this user's old demo rows, then add ONE fresh 3-month demo set.
 
-    Clicking the demo button twice used to add everything twice (duplicates,
-    spending above income). Now the result is always the same one set.
+    Clicking the button twice never doubles the data. Returns
+    {"expenses": n, "income": n} for the rows added.
     """
     clear_demo_data(conn, user_id)
-    load_demo_data(conn, user_id, n=DEMO_EXPENSES, days=DEMO_DAYS)
-    load_demo_income(conn, user_id)
+    rows = presentation_demo_rows(today)
+    for t in rows:
+        add_transaction(conn, user_id, t, is_demo=True, commit=False)
+    conn.commit()
+    return {"expenses": sum(t.tx_type == "expense" for t in rows),
+            "income": sum(t.tx_type == "income" for t in rows)}
+
+
+def has_demo_data(conn, user_id):
+    return conn.execute("SELECT 1 FROM transactions WHERE user_id = ? AND is_demo = 1 LIMIT 1",
+                        (user_id,)).fetchone() is not None
 
 
 def clear_demo_data(conn, user_id):

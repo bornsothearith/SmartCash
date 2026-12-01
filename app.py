@@ -838,9 +838,9 @@ def main_app(user):
         st.caption(f"Plan: **{current_plan()}** · demo only, no payments")
 
         with st.expander("Demo data"):
-            st.caption("Fake transactions for testing, only in your account.")
-            if st.button(f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)",
-                         key="add-demo", width="stretch"):
+            st.caption("3 months of realistic but FAKE student data, only in your account. "
+                       "Every note starts with \"Demo:\". Never used for findings.")
+            if st.button(tx.DEMO_BUTTON, key="add-demo", width="stretch"):
                 tx.reset_demo_data(conn, user["id"])   # replaces old demo rows, never stacks them
                 st.rerun()
             if st.button("Remove demo data", width="stretch"):
@@ -851,6 +851,11 @@ def main_app(user):
                     unsafe_allow_html=True)
         st.button("Log out", on_click=log_out, width="stretch")
         st.markdown(theme.PRIVACY, unsafe_allow_html=True)
+
+    if tx.has_demo_data(conn, user["id"]):
+        st.markdown("<div class='sc-demo'>🧪 <b>Demo data</b> &middot; this account shows fake "
+                    "demo transactions for the presentation. Remove them in the sidebar under "
+                    "<i>Demo data</i>.</div>", unsafe_allow_html=True)
 
     if st.session_state.get("edit_id"):
         edit_page(user["id"])

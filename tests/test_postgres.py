@@ -135,8 +135,8 @@ def test_users_cannot_touch_each_others_rows(pg, uid):
 
 def test_demo_data_reset(pg, uid):
     tx.reset_demo_data(pg, uid)
-    tx.reset_demo_data(pg, uid)
-    assert len(tx.filter_transactions(pg, uid)) == tx.DEMO_EXPENSES + tx.DEMO_INCOME
+    added = tx.reset_demo_data(pg, uid)
+    assert len(tx.filter_transactions(pg, uid)) == added["expenses"] + added["income"]
 
 
 def test_bad_amount_is_rejected_and_connection_still_works(pg, uid):
@@ -224,7 +224,7 @@ def test_app_sign_up_demo_edit_delete_all_pages(app):
     app.text_input[4].input(PW)
     _button(app, "Create account").click().run()
     assert not app.exception, app.exception
-    _button(app, f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)").click().run()
+    _button(app, tx.DEMO_BUTTON).click().run()
     assert not app.exception, app.exception
     _button(app, "Edit").click().run()
     assert app.title[0].value == "Edit transaction"
