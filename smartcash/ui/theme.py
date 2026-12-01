@@ -102,6 +102,8 @@ table.sc-table th.num {{ text-align:right; }}
 .sc-user {{ border-top:1px solid var(--border); padding-top:.8rem; margin:1rem 0 .4rem;
            font-size:.85rem; color:var(--muted); }}
 .sc-user b {{ color:var(--navy); }}
+.sc-demo {{ background:#FFF4E5; border:1px solid #F5C98B; border-radius:10px;
+           padding:.55rem .9rem; margin:.2rem 0 .8rem; color:#7A4A00; font-size:.9rem; }}
 .sc-note {{ background:#E9F6F5; border:1px solid #BFE5E2; border-radius:12px;
            padding:.7rem 1rem; color:var(--navy); font-size:.9rem; }}
 .sc-note b {{ color:var(--teal); margin-right:.5rem; }}

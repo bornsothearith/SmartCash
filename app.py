@@ -7,6 +7,7 @@ SCG-62 Forecast accuracy, SCG-64 Free/Premium demo switch
 SCG-28 Daily USD/KHR rate
 Look: docs/design/smartcash-ui-design.pdf
 """
+import os
 from datetime import date, timedelta
 
 import pandas as pd
@@ -43,8 +44,13 @@ def get_connection():
 
 conn = get_connection()
 
-PAGES = ["Overview", "Transactions", "Budgets", "Forecast", "Study Insights",
-         "Add transaction", "Import diary", "Plans"]
+# Study Insights (SCG-54) is HIDDEN for now: there are no real study participants yet,
+# and demo/synthetic data is never used for findings (SCG-29). The code is kept; see
+# docs/HANDOFF.md. Set the environment variable SMARTCASH_SHOW_STUDY_INSIGHTS=1 to show it.
+SHOW_STUDY_INSIGHTS = os.environ.get("SMARTCASH_SHOW_STUDY_INSIGHTS") == "1"
+PAGES = (["Overview", "Transactions", "Budgets", "Forecast"]
+         + (["Study Insights"] if SHOW_STUDY_INSIGHTS else [])
+         + ["Add transaction", "Import diary", "Plans"])
 st.session_state.setdefault("page", "Transactions")
 
 
@@ -419,7 +425,11 @@ def import_page(user_id):
             "student spending study. Records may contain date, income/expense type, amount, "
             "currency, category, payment method and an optional note. Do not enter your real "
             "name, bank details, account number, phone number or password. Results are shown "
-            "only as anonymous summaries. You can withdraw permission at any time."
+            "only as anonymous summaries. You can withdraw permission at any time.\n\n"
+            f"**Deletion:** all diary data is deleted by **{consent.DELETION_DATE}**. "
+            "Ask any time and your data is deleted within 7 days.\n\n"
+            f"**Questions or deletion requests:** {consent.CONTACT}. "
+            "Full consent form: docs/consent-form.md."
         )
         agreed = st.checkbox(
             "I understand this information and voluntarily agree to share my spending diary "
@@ -730,11 +740,13 @@ def study_insights_page(user_id):
     st.caption("Group-level spending patterns across everyone using SmartCash.")
     st.markdown(
         "<div class='sc-note'><b>Privacy first</b> Every chart combines all users. "
-        "It shows averages and shares only: no names, notes or individual records.</div>",
+        "It shows averages and shares only: no names, notes or individual records. "
+        "Demo and synthetic data are left out.</div>",
         unsafe_allow_html=True)
     frame, people = study.group_expenses(conn)
     if frame.empty:
-        st.info("No spending recorded yet. Insights appear once people add transactions.")
+        st.info("No real spending recorded yet. Insights appear once people add transactions. "
+                "Demo and synthetic data are never included.")
         return
     # SCG-44: likely typing mistakes are left out so they don't distort the charts.
     flagged = outliers.flag(frame)
@@ -822,6 +834,8 @@ def main_app(user):
     st.markdown(theme.TOPBAR, unsafe_allow_html=True)
     with st.sidebar:
         st.caption("WORKSPACE")
+        if st.session_state.get("page") not in PAGES:   # e.g. a hidden page from an old session
+            st.session_state.page = "Transactions"
         st.radio("Menu", PAGES, key="page", label_visibility="collapsed",
                  on_change=on_menu_change)
         st.caption("Your money workspace")
@@ -832,9 +846,9 @@ def main_app(user):
         st.caption(f"Plan: **{current_plan()}** · demo only, no payments")
 
         with st.expander("Demo data"):
-            st.caption("Fake transactions for testing, only in your account.")
-            if st.button(f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)",
-                         key="add-demo", width="stretch"):
+            st.caption("3 months of realistic but FAKE student data, only in your account. "
+                       "Every note starts with \"Demo:\". Never used for findings.")
+            if st.button(tx.DEMO_BUTTON, key="add-demo", width="stretch"):
                 tx.reset_demo_data(conn, user["id"])   # replaces old demo rows, never stacks them
                 st.rerun()
             if st.button("Remove demo data", width="stretch"):
@@ -846,6 +860,11 @@ def main_app(user):
         st.button("Log out", on_click=log_out, width="stretch")
         st.markdown(theme.PRIVACY, unsafe_allow_html=True)
 
+    if tx.has_demo_data(conn, user["id"]):
+        st.markdown("<div class='sc-demo'>🧪 <b>Demo data</b> &middot; this account shows fake "
+                    "demo transactions for the presentation. Remove them in the sidebar under "
+                    "<i>Demo data</i>.</div>", unsafe_allow_html=True)
+
     if st.session_state.get("edit_id"):
         edit_page(user["id"])
     elif st.session_state.page == "Overview":
@@ -854,7 +873,7 @@ def main_app(user):
         budgets_page(user["id"])
     elif st.session_state.page == "Forecast":
         forecast_page(user["id"])
-    elif st.session_state.page == "Study Insights":
+    elif st.session_state.page == "Study Insights" and SHOW_STUDY_INSIGHTS:
         study_insights_page(user["id"])
     elif st.session_state.page == "Add transaction":
         add_page(user["id"])

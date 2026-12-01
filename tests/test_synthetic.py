@@ -49,3 +49,55 @@ def test_csv_round_trip(tmp_path):
         back = list(csv.DictReader(f))
     assert len(back) == len(rows)
     assert all(r["source"] == "synthetic" for r in back)
+
+
+# ---------------- SCG-29: synthetic / demo data is never used for findings ----------------
+def _findings_setup(tmp_path):
+    from smartcash import auth, db
+    conn = db.connect(tmp_path / "findings.db")
+    real = auth.create_user(conn, "real_user", "secret123", "secret123")
+    fake = auth.create_user(conn, "demo_user", "secret123", "secret123")
+    return conn, real, fake
+
+
+def test_demo_rows_are_left_out_of_study_findings(tmp_path):
+    from smartcash import study_insights as study
+    conn, real, fake = _findings_setup(tmp_path)
+    tx.add_transaction(conn, real, tx.Transaction(date(2026, 11, 3), "expense", 7, "USD",
+                                                  "Transport", "Cash", "real"))
+    tx.reset_demo_data(conn, fake)          # "Add demo data" button: 3 months of fake data
+    tx.load_demo_data(conn, real, n=10)     # demo rows of a REAL user are left out too
+    frame, people = study.group_expenses(conn)
+    assert people == 1                       # only the real user counts
+    assert frame.usd.tolist() == [7.0]       # only the one real expense
+
+
+def test_imported_synthetic_file_is_left_out_of_study_findings(tmp_path):
+    import io
+    from smartcash import diary_import
+    from smartcash import study_insights as study
+    conn, real, _ = _findings_setup(tmp_path)
+    rows = synthetic.normal_rows(20, seed=29, today=date(2026, 11, 18))
+    path = synthetic.write_csv(rows, tmp_path / "synthetic.csv")   # every row: source=synthetic
+    result = diary_import.import_csv(conn, real, io.BytesIO(path.read_bytes()))
+    assert result["imported"] > 0
+    assert all(r["is_demo"] == 1 for r in tx.filter_transactions(conn, real))
+    frame, people = study.group_expenses(conn)
+    assert frame.empty and people == 0
+
+
+def test_study_page_with_only_demo_data_shows_no_findings(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from smartcash import auth, config, db
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")   # page is hidden by default
+    conn = db.connect()
+    uid = auth.create_user(conn, "demo_only", "secret123", "secret123")
+    tx.reset_demo_data(conn, uid)
+    app = AppTest.from_file("../app.py", default_timeout=30)
+    app.session_state["user"] = {"id": uid, "username": "demo_only"}
+    app.session_state["page"] = "Study Insights"
+    app.run()
+    assert not app.exception
+    assert any("No real spending" in i.value for i in app.info)
+    assert not app.get("vega_lite_chart")                       # no charts built from fake data
