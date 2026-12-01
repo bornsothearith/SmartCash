@@ -8,6 +8,14 @@ What the next team (or the next sprint) needs to know. Keep it short and current
   The consent form is `docs/consent-form.md`. No more consent or pilot work is planned.
 - Demo and synthetic rows are marked `is_demo = 1` and are **never** used for findings (SCG-29).
 
+## Decisions to know
+- **Consent form not signed by the lecturer:** we dropped real participants and demo with
+  synthetic data. `docs/consent-form.md` and the in-app consent stay ready for a real study.
+- **No 3-person diary pilot** (SCG-25) for the same reason.
+- **Exchange rates** (`data/exchange_rates.csv`) are filled up to **1 December 2026**. After that
+  date the app uses the last rate and marks it "(from 01 Dec)". Add new NBC rates the same way
+  (one line per published day) if the app is used later.
+
 ## Future features (built, but hidden)
 
 ### Study Insights page (SCG-54)
