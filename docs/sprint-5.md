@@ -78,6 +78,8 @@ Blocker log (open until fixed):
   team understands the product.
 
 ## 5. Risk register (SCG-171)
+**Final register: [`docs/risk-register.md`](risk-register.md).** The draft below was the starting point.
+
 **Draft from the code and docs (1 Dec). The team checks each line, changes the scores and adds
 risks at the next meeting.** Likelihood (L) and impact (I): 1 = low, 3 = high.
 
