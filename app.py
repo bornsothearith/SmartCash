@@ -64,6 +64,25 @@ def show_lock(feature):
                 "No payment needed.</div>", unsafe_allow_html=True)
 
 
+# ---------------- SCG-66: Premium overspending alerts ----------------
+def month_alerts(user_id, month):
+    """Budgets this month that reached 80% or 100% (any plan; pages decide whether to show)."""
+    saved = budgets.list_budgets(conn, user_id, month)
+    if not saved:
+        return []
+    return budgets.alerts(budgets.spent_by_category(conn, user_id, month), saved, month)
+
+
+def show_budget_alerts(found):
+    for alert in found:
+        text = (f"**{alert['category']} budget: {alert['level']}% reached.** "
+                f"{alert['reason']}").replace("$", "\\$")
+        if alert["level"] == 100:
+            st.error(text, icon="🚨")
+        else:
+            st.warning(text, icon="⚠️")
+
+
 # Page changes must happen in callbacks (they run BEFORE the menu is drawn).
 # Setting st.session_state.page after the menu exists crashes Streamlit.
 def start_edit(tx_id):
@@ -315,6 +334,10 @@ def add_page(user_id):
             for p in problems:
                 st.error(p)
         else:
+            # SCG-66: compare budgets before and after, so Premium users hear about a crossing.
+            watch = current_plan() == plans.PREMIUM and tx_type == "expense"
+            alert_month = budgets.month_key(tx_date)
+            before = month_alerts(user_id, alert_month) if watch else []
             tx.add_transaction(conn, user_id, transaction)
             shown = theme.money(amount, currency)
             if change:
@@ -325,6 +348,8 @@ def add_page(user_id):
                 shown += f" (≈ ${tx.to_usd(amount, currency, tx_date):,.2f} at {theme.rate_text(rate)})"
             # "\$" so Streamlit doesn't read "$...$" as a maths formula
             st.success(f"Saved: {shown} on {category}.".replace("$", "\\$"))
+            if watch:
+                show_budget_alerts(budgets.new_alerts(before, month_alerts(user_id, alert_month)))
 
 
 def edit_page(user_id):
@@ -500,6 +525,8 @@ def overview_page(user_id):
     """Prototype overview dashboard backed by the user's transactions."""
     st.title("Overview")
     st.caption("Income, spending and savings for a period you choose.")
+    if current_plan() == plans.PREMIUM:
+        show_budget_alerts(month_alerts(user_id, budgets.month_key(date.today())))
     picked = overview_filters()
     if picked is None:
         return
@@ -621,11 +648,12 @@ def budgets_page(user_id):
         return
     st.caption(f"{len(saved)} of {max_budgets} budgets used." if max_budgets
                else f"{len(saved)} budgets (no limit on Premium).")
-    end = min(today, budgets.month_end(month))
-    rows = (_prepared_rows(user_id, budgets.month_start(month), end)
-            if budgets.month_start(month) <= today else [])
-    spent = (pd.DataFrame(rows).query("tx_type == 'expense'").groupby("category")["usd"].sum()
-             if rows else pd.Series(dtype=float))
+    spent = budgets.spent_by_category(conn, user_id, month, today)
+    found = budgets.alerts(spent, saved, month)
+    if current_plan() == plans.PREMIUM:
+        show_budget_alerts(found)
+    elif found:
+        show_lock("Overspending alerts at 80% and 100%")
     for category, limit in saved.items():
         amount = float(spent.get(category, 0))
         status, colour, ratio = budgets.status(amount, limit)
