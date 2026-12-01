@@ -335,3 +335,11 @@ def test_saving_an_edit_of_a_deleted_row_does_not_crash(app, user):
     assert not app.exception, app.exception
     messages = [m.value for m in [*app.warning, *app.info, *app.error]]
     assert any("no longer exists" in m or "not found" in m for m in messages), messages
+
+
+def test_primary_form_buttons_are_blue_and_disabled_buttons_look_disabled():
+    """SCG-20: Streamlit 1.65 names primary form buttons kind="primaryFormSubmit"."""
+    from smartcash.ui import theme
+    assert 'button[kind="primaryFormSubmit"] {{' not in theme.CSS      # CSS is rendered
+    assert 'stFormSubmitButton"] > button[kind="primaryFormSubmit"]' in theme.CSS
+    assert "button:disabled" in theme.CSS and "opacity:.45" in theme.CSS

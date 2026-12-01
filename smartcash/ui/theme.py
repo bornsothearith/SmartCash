@@ -80,8 +80,17 @@ div[data-testid="stButton"] > button, div[data-testid="stDownloadButton"] > butt
 div[data-testid="stFormSubmitButton"] > button {{ border-radius:8px; min-height:40px;
   font-weight:700; border:1px solid var(--border); color:#334962; background:#fff; }}
 div[data-testid="stButton"] > button[kind="primary"],
-div[data-testid="stFormSubmitButton"] > button[kind="primary"] {{ background:var(--blue);
+div[data-testid="stFormSubmitButton"] > button[kind="primary"],
+div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] {{ background:var(--blue);
   color:#fff; border-color:var(--blue); }}
+/* Streamlit 1.65 calls a primary form button kind="primaryFormSubmit"; keep its text white
+   on hover/focus too, and make disabled buttons look disabled (our colours hid that). */
+div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"]:hover,
+div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"]:focus,
+div[data-testid="stButton"] > button[kind="primary"]:hover {{ color:#fff; }}
+div[data-testid="stButton"] > button:disabled,
+div[data-testid="stFormSubmitButton"] > button:disabled,
+div[data-testid="stDownloadButton"] > button:disabled {{ opacity:.45; cursor:not-allowed; }}
 div[data-testid="stTextInput"] input, div[data-testid="stNumberInput"] input,
 div[data-testid="stDateInput"] input, div[data-testid="stFileUploader"] section,
 div[data-testid="stMultiSelect"] > div, div[data-testid="stSelectbox"] > div {{
