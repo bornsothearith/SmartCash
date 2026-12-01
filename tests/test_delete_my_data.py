@@ -133,3 +133,13 @@ def test_leave_and_delete_in_the_app(app_user, with_consent):
     assert app.title[0].value == "Welcome to SmartCash"             # logged out
     assert any("Your deletion reference is" in s.value for s in app.success)
     assert all(n == 0 for n in my_data.remaining_rows(db.connect(), uid).values())
+
+
+def test_delete_warning_names_every_kind_of_data(app_user):
+    """The warning must name what is deleted, including recurring entries (SCG-79)."""
+    app, c, uid = app_user
+    app.run()
+    text = " ".join(m.value for m in app.markdown)
+    for word in ["transactions", "transfers", "recurring entries", "imports", "budgets",
+                 "goals", "settings", "study permission"]:
+        assert word in text, word

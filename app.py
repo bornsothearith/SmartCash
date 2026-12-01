@@ -591,7 +591,7 @@ def leave_study_section(user_id):
     """SCG-159: leave the study and delete my data (export first, then delete everything)."""
     with st.expander("Leave the study and delete my data"):
         st.write("This deletes **all** your data and your account: transactions, transfers, "
-                 "imports, budgets, goals, settings and your study permission. "
+                 "recurring entries, imports, budgets, goals, settings and your study permission. "
                  "It cannot be undone.")
         st.download_button("1. Download my data (CSV)", my_data.export_csv(conn, user_id),
                            "smartcash_my_data.csv", "text/csv", key="export-my-data")
