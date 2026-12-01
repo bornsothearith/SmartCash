@@ -30,6 +30,7 @@ RELOAD_ORDER = [
     "smartcash.validation.diary_schema",
     "smartcash.validation",
     "smartcash.user_settings",
+    "smartcash.my_data",
     "smartcash.transfers",
     "smartcash.transactions",
     "smartcash.summaries",

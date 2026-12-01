@@ -25,6 +25,7 @@ from smartcash import diary_import
 from smartcash import transactions as tx
 from smartcash import transfers as trf
 from smartcash import user_settings
+from smartcash import my_data
 from smartcash.ui import charts, theme
 
 st.set_page_config(page_title="SmartCash", page_icon="💵", layout="wide",
@@ -175,6 +176,10 @@ def auth_page():
 
     _, mid, _ = st.columns([1, 2, 1])
     with mid:
+        goodbye = st.session_state.pop("goodbye", None)
+        if goodbye:
+            st.success(f"All your data and your account were deleted. Your deletion reference "
+                       f"is **{goodbye}** (it is not linked to your name). Thank you for taking part.")
         st.title("Welcome to SmartCash")
         st.caption("Log in to see your own spending. Nobody else can see it.")
         login_tab, signup_tab = st.tabs(["Log in", "Sign up"])
@@ -547,6 +552,24 @@ def edit_page(user_id):
             st.rerun()
 
 
+def leave_study_section(user_id):
+    """SCG-159: leave the study and delete my data (export first, then delete everything)."""
+    with st.expander("Leave the study and delete my data"):
+        st.write("This deletes **all** your data and your account: transactions, transfers, "
+                 "imports, budgets, goals, settings and your study permission. "
+                 "It cannot be undone.")
+        st.download_button("1. Download my data (CSV)", my_data.export_csv(conn, user_id),
+                           "smartcash_my_data.csv", "text/csv", key="export-my-data")
+        sure = st.checkbox("2. I understand that everything will be deleted.",
+                           key="confirm-delete-everything")
+        if st.button("3. Delete all my data", type="primary", disabled=not sure,
+                     key="delete-everything"):
+            reference = my_data.delete_everything(conn, user_id)
+            log_out()
+            st.session_state.goodbye = reference
+            st.rerun()
+
+
 def import_page(user_id):
     st.title("Import diary")
     st.caption("Upload a CSV exported from the spending diary or Google Form.")
@@ -574,6 +597,7 @@ def import_page(user_id):
             consent.grant(conn, user_id)
             st.rerun()
         st.caption("The diary upload remains locked until you give permission.")
+        leave_study_section(user_id)
         return
 
     st.success(f"Study permission active (policy {active_consent['policy_version']}).")
@@ -584,6 +608,7 @@ def import_page(user_id):
         if st.button("Withdraw permission", disabled=not confirm_withdraw):
             consent.withdraw(conn, user_id)
             st.rerun()
+    leave_study_section(user_id)
     st.code("tx_date,tx_type,amount,currency,category,payment_method,note,is_demo")
     rejected_history = diary_import.rejection_log(conn, user_id)
     if rejected_history:

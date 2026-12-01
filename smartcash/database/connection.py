@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS user_settings (
 );
 """
 
+DELETION_LOG_TABLE = """
+CREATE TABLE IF NOT EXISTS deletion_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,      -- SCG-159 (same as migrations/010_deletion_log.sql)
+    reference TEXT NOT NULL UNIQUE,
+    deleted_at TEXT NOT NULL,
+    rows_deleted TEXT NOT NULL,
+    verified_zero INTEGER NOT NULL CHECK (verified_zero IN (0, 1))
+);
+"""
+
 TRANSFERS_TABLE = """
 CREATE TABLE IF NOT EXISTS transfers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,6 +227,7 @@ def connect(path=None):
     conn.executescript(GOALS_TABLE)
     conn.executescript(TRANSFERS_TABLE)
     conn.executescript(USER_SETTINGS_TABLE)
+    conn.executescript(DELETION_LOG_TABLE)
     _add_user_id_to_old_table(conn)
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)
