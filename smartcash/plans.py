@@ -16,7 +16,7 @@ FEATURES = [
     ("Overspending alerts (80% and 100%)", "Locked", "Yes", "SCG-66", True),
     ("Savings goals", "Locked", "Yes", "SCG-76", True),
     ("Monthly PDF/CSV reports", "Locked", "Yes", "SCG-77", True),
-    ("Forecast by category", "Locked", "Yes", "SCG-78", False),
+    ("Forecast by category", "Locked", "Coming soon", "SCG-78", False),   # not built yet
 ]
 
 
@@ -34,8 +34,6 @@ def feature_rows(plan):
             yours = "🔒 Premium"
         else:
             yours = premium if plan == PREMIUM else free
-            if premium_only and not built:
-                yours += " (coming soon)"
         rows.append({"Feature": feature, "Free": free, "Premium": premium,
                      "Your plan": yours, "Ticket": ticket})
     return rows

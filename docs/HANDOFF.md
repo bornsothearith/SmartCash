@@ -81,7 +81,7 @@ recommended starting point for the next version. "State today" says what is alre
 | SCG-74 | In-app payments for Premium | Not started; use a payment provider's sandbox first |
 | SCG-76 | Premium: savings goals | Built and live behind the Premium switch |
 | SCG-77 | Premium: monthly reports | Built and live behind the Premium switch (PDF/CSV) |
-| SCG-78 | Premium: forecast by category | Not built; the Plans page shows it as "coming soon" |
+| SCG-78 | Premium: forecast by category | Not built; the Plans page shows it as "Coming soon" |
 | SCG-80 | Campus plan dashboard | Not started |
 | SCG-81 | Model monitoring | Not started; depends on SCG-60 |
 

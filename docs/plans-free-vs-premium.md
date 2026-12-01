@@ -15,7 +15,7 @@ A test (`tests/test_plans_doc.py`) checks that this file and the code list the s
 | Overspending alerts (80% and 100%) | Locked | Yes | SCG-66 | Yes |
 | Savings goals | Locked | Yes | SCG-76 | Yes |
 | Monthly PDF/CSV reports | Locked | Yes | SCG-77 | Yes |
-| Forecast by category | Locked | Yes | SCG-78 | Not yet ("coming soon") |
+| Forecast by category | Locked | Coming soon | SCG-78 | Not yet |
 
 Always free, in both plans: transfers between own accounts, recurring transactions,
 first-time setup, CSV export and "delete all my data". Privacy features are never paid.

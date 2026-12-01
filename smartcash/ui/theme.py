@@ -8,6 +8,11 @@ NAVY, BLUE, TEAL = "#192B46", "#306BEA", "#17A6A4"
 PURPLE = "#843DF2"
 GREEN, AMBER, RED = "#19844A", "#BF6007", "#C64141"
 MUTED, BORDER, SOFT = "#78869A", "#E3E8EE", "#F5F7FA"
+# SCG-20 dark sidebar ("Navy" in the design system)
+SIDEBAR_BG, SIDEBAR_TEXT, SIDEBAR_LABEL = "#0F1D2B", "#E8ECF1", "#9AA8BA"
+SIDEBAR_ACTIVE, SIDEBAR_ACCENT, SIDEBAR_TEAL = "#24456E", "#7FB0FF", "#5FD4CB"
+SIDEBAR_HOVER, SIDEBAR_LINE = "rgba(255,255,255,.07)", "rgba(232,236,241,.22)"
+SIDEBAR_TRACK = "#5B6F88"     # switch track: 3.3:1 on navy, knob 4.8:1 on it
 
 CSS = f"""
 <style>
@@ -131,6 +136,54 @@ button {{ border-radius:8px !important; }}
 div[data-testid="stMetric"] {{ border:1px solid var(--border); border-radius:12px;
   padding:.8rem 1rem; background:#fff; }}
 div[data-testid="stExpander"] {{ border:1px solid var(--border); border-radius:12px; }}
+/* ---- SCG-20 dark navy sidebar (comes last, so it wins over the light rules above) ----
+   Contrast on {SIDEBAR_BG}: text {SIDEBAR_TEXT} 14.4:1, labels {SIDEBAR_LABEL} 7.1:1,
+   active white on {SIDEBAR_ACTIVE} 9.8:1, teal {SIDEBAR_TEAL} 9.6:1 (all >= 4.5:1). */
+section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div {{
+  background:{SIDEBAR_BG} !important; color:{SIDEBAR_TEXT}; }}
+section[data-testid="stSidebar"] div[data-testid="stSidebarContent"],
+section[data-testid="stSidebar"] .block-container {{
+  background:{SIDEBAR_BG} !important; border:0 !important; border-radius:0 !important;
+  margin:0 !important; min-height:100vh; }}
+/* Premium switch: visible track on dark (off {SIDEBAR_TRACK} 3.3:1, on blue) */
+section[data-testid="stSidebar"] label:has(input[type="checkbox"]) > div:not([data-testid]) {{
+  background:{SIDEBAR_TRACK} !important; }}
+section[data-testid="stSidebar"] label:has(input[type="checkbox"]:checked) > div:not([data-testid]) {{
+  background:{BLUE} !important; }}
+section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] span,
+section[data-testid="stSidebar"] label, section[data-testid="stSidebar"] summary,
+section[data-testid="stSidebar"] li {{ color:{SIDEBAR_TEXT}; }}
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
+  color:{SIDEBAR_LABEL} !important; font-size:.8rem; }}
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] strong {{ color:{SIDEBAR_TEXT}; }}
+/* menu items */
+section[data-testid="stSidebar"] div[role="radiogroup"] label {{
+  color:{SIDEBAR_TEXT}; font-size:15.5px; font-weight:500; border-left:3px solid transparent;
+  transition:background .15s; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label * {{ color:inherit !important;
+  font-size:inherit !important; font-weight:inherit !important; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {{ background:{SIDEBAR_HOVER}; }}
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {{
+  background:{SIDEBAR_ACTIVE}; color:#fff; font-weight:700; border-left-color:{SIDEBAR_ACCENT}; }}
+/* toggle, help icon, expander, buttons, user + privacy boxes */
+section[data-testid="stSidebar"] [data-testid="stTooltipIcon"] svg,
+section[data-testid="stSidebar"] [data-testid="stTooltipHoverTarget"] svg,
+section[data-testid="stSidebar"] summary svg, section[data-testid="stSidebar"] button svg {{
+  color:{SIDEBAR_TEXT} !important; fill:currentColor; }}
+section[data-testid="stSidebar"] div[data-testid="stExpander"],
+section[data-testid="stSidebar"] details {{ border-color:{SIDEBAR_LINE} !important;
+  background:transparent !important; }}
+section[data-testid="stSidebar"] div[data-testid="stButton"] > button {{
+  background:transparent; color:{SIDEBAR_TEXT}; border:1px solid {SIDEBAR_LINE}; }}
+section[data-testid="stSidebar"] div[data-testid="stButton"] > button:hover {{
+  background:{SIDEBAR_HOVER}; border-color:{SIDEBAR_LABEL}; color:#fff; }}
+section[data-testid="stSidebar"] .sc-brand b, section[data-testid="stSidebar"] .sc-user b {{ color:#fff; }}
+section[data-testid="stSidebar"] .sc-brand small, section[data-testid="stSidebar"] .sc-user,
+section[data-testid="stSidebar"] .sc-privacy {{ color:{SIDEBAR_LABEL}; border-color:{SIDEBAR_LINE}; }}
+section[data-testid="stSidebar"] .sc-privacy b {{ color:{SIDEBAR_TEAL}; }}
+[data-testid="stSidebarCollapseButton"] button, [data-testid="stSidebarHeader"] button {{
+  color:{SIDEBAR_TEXT} !important; }}
 @media (max-width:750px) {{
   .sc-topbar {{ height:64px; margin:-1rem -.5rem 1rem; padding:0 14px; }}
   .sc-topcenter, .sc-pagecount {{ display:none; }}
