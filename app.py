@@ -858,7 +858,7 @@ def budgets_page(user_id):
         st.info("No budgets for this month yet. Add one above.")
         return
     st.caption(f"{len(saved)} of {max_budgets} budgets used." if max_budgets
-               else f"{len(saved)} budgets (no limit on Premium).")
+               else f"{len(saved)} budget{'' if len(saved) == 1 else 's'} (no limit on Premium).")
     spent = budgets.spent_by_category(conn, user_id, month, today)
     found = budgets.alerts(spent, saved, month)
     if current_plan() == plans.PREMIUM:

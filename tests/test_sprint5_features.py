@@ -443,3 +443,12 @@ def test_forecast_range_from_errors_on_premium_only(app):
     html = " ".join(m.value for m in app.main.markdown)
     assert "estimate ± usual error" in html and "past weeks inside" in html and LOCK not in html
     assert "shaded = likely range" in app.get("vega_lite_chart")[0].proto.spec
+
+
+def test_premium_caption_says_1_budget_not_1_budgets(app):
+    c, uid = login(app)
+    budgets.save_budget(c, uid, budgets.month_key(date.today()), "Transport", 20)
+    go(app, "Budgets")
+    premium_on(app)
+    captions = " ".join(x.value for x in app.caption)
+    assert "1 budget (no limit on Premium)" in captions and "1 budgets" not in captions
