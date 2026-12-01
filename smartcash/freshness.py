@@ -33,6 +33,7 @@ RELOAD_ORDER = [
     "smartcash.plans",
     "smartcash.budgets",
     "smartcash.study_insights",
+    "smartcash.statistical_tests",
     "smartcash.database.postgres",
     "smartcash.database.connection",
     "smartcash.database",

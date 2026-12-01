@@ -7,5 +7,7 @@ Modules
 - transactions  add, check and filter transactions (SCG-31, SCG-33)
 - rates         daily USD/KHR exchange rates (SCG-28)
 - synthetic     fake test data (SCG-29)
+- study_insights  group-level charts (SCG-54)
+- statistical_tests  weekday vs weekend hypothesis test (SCG-45 / SC-33)
 - theme         look and feel of the app
 """

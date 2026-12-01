@@ -233,6 +233,7 @@ def test_study_page_combines_users_without_names(app):
     assert ">2<" in html                                   # two people in the group
     assert "secretname" not in html and "tester5" not in html
     assert len(app.get("vega_lite_chart")) == 3      # payday, weekday/weekend, share
+    assert any("Statistical test" in e.label for e in app.expander)   # SCG-45
 
 
 # ---------------- SCG-57 budget vs actual ----------------

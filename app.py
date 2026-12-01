@@ -19,6 +19,7 @@ freshness.reload_if_changed()
 
 from smartcash import analytics, auth, budgets, config, consent, db, outliers, plans, rates
 from smartcash import study_insights as study
+from smartcash import statistical_tests as stats_test
 from smartcash import diary_import
 from smartcash import transactions as tx
 from smartcash.ui import charts, theme
@@ -762,6 +763,13 @@ def study_insights_page(user_id):
             st.dataframe(split.rename(columns={"day_type": "Day type",
                                                "usd": "Average per person (USD)"}),
                          hide_index=True)
+        with st.expander("Statistical test (H2: weekday vs weekend)"):
+            try:
+                result = stats_test.weekend_spending_test(frame, people)
+            except ValueError as exc:
+                st.caption(str(exc))
+            else:
+                st.markdown(stats_test.format_result(result))
     with right:
         st.altair_chart(charts.category_share_chart(shares), width="stretch")
         with st.expander("Show data"):
