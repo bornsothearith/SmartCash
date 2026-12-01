@@ -78,6 +78,15 @@ CREATE TABLE IF NOT EXISTS budgets (
 );
 """
 
+USER_SETTINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,   -- SCG-158 (009)
+    default_currency TEXT NOT NULL DEFAULT 'USD' CHECK (default_currency IN ('USD', 'KHR')),
+    favourite_categories TEXT NOT NULL DEFAULT '',
+    setup_done INTEGER NOT NULL DEFAULT 0 CHECK (setup_done IN (0, 1))
+);
+"""
+
 TRANSFERS_TABLE = """
 CREATE TABLE IF NOT EXISTS transfers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,6 +216,7 @@ def connect(path=None):
     conn.executescript(BUDGETS_TABLE)
     conn.executescript(GOALS_TABLE)
     conn.executescript(TRANSFERS_TABLE)
+    conn.executescript(USER_SETTINGS_TABLE)
     _add_user_id_to_old_table(conn)
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)

@@ -24,6 +24,7 @@ from smartcash import statistical_tests as stats_test
 from smartcash import diary_import
 from smartcash import transactions as tx
 from smartcash import transfers as trf
+from smartcash import user_settings
 from smartcash.ui import charts, theme
 
 st.set_page_config(page_title="SmartCash", page_icon="💵", layout="wide",
@@ -358,9 +359,11 @@ def add_page(user_id):
         if tx_type == "transfer":
             transfer_form(user_id)
             return
+        prefs = user_settings.defaults(conn, user_id)      # SCG-158 saved defaults
         # Outside the form so the amount box and the rate update straight away.
         c1, c2 = st.columns(2)
-        currency = c1.radio("Currency", tx.CURRENCIES, horizontal=True)
+        currency = c1.radio("Currency", tx.CURRENCIES, horizontal=True,
+                            index=tx.CURRENCIES.index(prefs["currency"]))
         tx_date = c2.date_input("Date", value=date.today(), max_value=date.today())
         change_currency = change_currency_picker(tx_type, currency, "add-change-cur")
         rate = rates.rate_used(tx_date)
@@ -376,7 +379,7 @@ def add_page(user_id):
                 format="%.2f" if currency == "USD" else "%.0f",
             )
             category_options = (tx.INCOME_CATEGORIES if tx_type == "income"
-                                else tx.EXPENSE_CATEGORIES)
+                                else user_settings.ordered_categories(prefs["categories"]))
             category = c4.selectbox("Income source" if tx_type == "income" else "Category",
                                     category_options)
             c5, c6 = st.columns(2)
@@ -411,6 +414,48 @@ def add_page(user_id):
             st.success(f"Saved: {shown} on {category}.".replace("$", "\\$"))
             if watch:
                 show_budget_alerts(budgets.new_alerts(before, month_alerts(user_id, alert_month)))
+
+
+def setup_panel(user_id):
+    """SCG-158: 3-step first-time setup for new users. Can be skipped at any step."""
+    step = st.session_state.get("setup_step", 1)
+    with st.container(border=True):
+        st.subheader(f"Welcome! Quick setup · step {step} of 3")
+        if step == 1:
+            st.write("Which currency do you use most? New transactions will start with it.")
+            choice = st.radio("Your main currency", tx.CURRENCIES, horizontal=True,
+                              index=tx.CURRENCIES.index(st.session_state.get("setup_currency", "USD")),
+                              key="setup-currency-pick")
+        elif step == 2:
+            st.write("Pick the spending categories you use most. They will be listed first.")
+            choice = st.multiselect("Your favourite categories", tx.EXPENSE_CATEGORIES,
+                                    default=st.session_state.get("setup_categories", []),
+                                    key="setup-categories-pick")
+        else:
+            choice = None
+            st.markdown(
+                "**How SmartCash works (30 seconds):**\n"
+                "1. **Add transaction**: record spending or income in USD or KHR. Riel is shown "
+                "in USD with the official NBC rate of that day.\n"
+                "2. **Transactions**: see, filter, edit or delete what you recorded.\n"
+                "3. **Overview**: your income, spending, savings and charts.\n"
+                "4. Want to look around first? Open **Demo data** in the sidebar.")
+        back, nxt, skip, _ = st.columns([1, 1, 1, 3])
+        if step > 1 and back.button("← Back", key="setup-back"):
+            st.session_state.setup_step = step - 1
+            st.rerun()
+        if step < 3 and nxt.button("Next →", type="primary", key="setup-next"):
+            st.session_state["setup_currency" if step == 1 else "setup_categories"] = choice
+            st.session_state.setup_step = step + 1
+            st.rerun()
+        if step == 3 and nxt.button("Finish setup", type="primary", key="setup-finish"):
+            user_settings.save(conn, user_id, st.session_state.get("setup_currency", "USD"),
+                               st.session_state.get("setup_categories", []))
+            st.session_state.flash = "Setup saved. You can start adding transactions."
+            st.rerun()
+        if skip.button("Skip setup", key="setup-skip"):
+            user_settings.skip(conn, user_id)
+            st.rerun()
 
 
 def transfer_form(user_id):
@@ -624,6 +669,13 @@ def overview_page(user_id):
     """Prototype overview dashboard backed by the user's transactions."""
     st.title("Overview")
     st.caption("Income, spending and savings for a period you choose.")
+    show_flash()
+    if not tx.filter_transactions(conn, user_id):
+        # SCG-158: an empty dashboard says what to do first.
+        st.info("Your dashboard is empty. Add your first transaction to see your money picture, "
+                "or open Demo data in the sidebar to try the app with fake data.")
+        st.button("+ Add your first transaction", type="primary", on_click=go_to_add,
+                  key="first-transaction")
     if current_plan() == plans.PREMIUM:
         show_budget_alerts(month_alerts(user_id, budgets.month_key(date.today())))
     picked = overview_filters()
@@ -1053,6 +1105,9 @@ def main_app(user):
                     unsafe_allow_html=True)
         st.button("Log out", on_click=log_out, width="stretch")
         st.markdown(theme.PRIVACY, unsafe_allow_html=True)
+
+    if user_settings.needs_setup(conn, user["id"]):
+        setup_panel(user["id"])
 
     if tx.has_demo_data(conn, user["id"]):
         st.markdown("<div class='sc-demo'>🧪 <b>Demo data</b> &middot; this account shows fake "

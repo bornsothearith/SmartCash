@@ -167,5 +167,5 @@ def test_income_has_no_change_box(app):
     app.session_state["user"] = {"id": user_id, "username": "mixer3"}
     app.session_state["page"] = "Add transaction"
     app.run()
-    app.radio[0].set_value("income").run()
+    next(r for r in app.radio if r.label == "Transaction type").set_value("income").run()
     assert not any(n.label.startswith("Change received") for n in app.number_input)
