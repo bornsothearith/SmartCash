@@ -265,6 +265,17 @@ def presentation_demo_rows(today=None, seed=2026, days=DEMO_MONTHS_DAYS):
     return rows
 
 
+def presentation_demo_transfers(today=None, days=DEMO_MONTHS_DAYS):
+    """SCG-160 demo: ATM withdrawals (bank/QR -> cash) every 2 weeks and one cash deposit."""
+    from smartcash.transfers import Transfer
+    today = today or date.today()
+    rows = [Transfer(today - timedelta(days=back), 20, "USD", "Mobile banking / QR", "Cash",
+                     "Demo: ATM withdrawal") for back in range(days - 4, 0, -14)]
+    rows.append(Transfer(today - timedelta(days=30), 40000, "KHR", "Cash", "Mobile banking / QR",
+                         "Demo: deposit leftover cash"))
+    return rows
+
+
 def reset_demo_data(conn, user_id, today=None):
     """Remove this user's old demo rows, then add ONE fresh 3-month demo set.
 
@@ -275,9 +286,14 @@ def reset_demo_data(conn, user_id, today=None):
     rows = presentation_demo_rows(today)
     for t in rows:
         add_transaction(conn, user_id, t, is_demo=True, commit=False)
+    from smartcash.transfers import add_transfer
+    moves = presentation_demo_transfers(today)
+    for m in moves:
+        add_transfer(conn, user_id, m, is_demo=True, commit=False)
     conn.commit()
     return {"expenses": sum(t.tx_type == "expense" for t in rows),
-            "income": sum(t.tx_type == "income" for t in rows)}
+            "income": sum(t.tx_type == "income" for t in rows),
+            "transfers": len(moves)}
 
 
 def has_demo_data(conn, user_id):
@@ -287,4 +303,5 @@ def has_demo_data(conn, user_id):
 
 def clear_demo_data(conn, user_id):
     conn.execute("DELETE FROM transactions WHERE is_demo = 1 AND user_id = ?", (user_id,))
+    conn.execute("DELETE FROM transfers WHERE is_demo = 1 AND user_id = ?", (user_id,))   # SCG-160
     conn.commit()

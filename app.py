@@ -23,6 +23,7 @@ from smartcash import study_insights as study
 from smartcash import statistical_tests as stats_test
 from smartcash import diary_import
 from smartcash import transactions as tx
+from smartcash import transfers as trf
 from smartcash.ui import charts, theme
 
 st.set_page_config(page_title="SmartCash", page_icon="💵", layout="wide",
@@ -130,6 +131,20 @@ def run_pending_delete(user_id):
             st.session_state.flash = "That transaction was already deleted."
 
 
+def ask_delete_transfer(transfer_id):
+    st.session_state.do_delete_transfer = transfer_id
+
+
+def run_pending_transfer_delete(user_id):
+    transfer_id = st.session_state.pop("do_delete_transfer", None)
+    if transfer_id:
+        try:
+            trf.delete_transfer(conn, user_id, transfer_id)
+            st.session_state.flash = "Deleted the transfer."
+        except ValueError:
+            st.session_state.flash = "That transfer was already deleted."
+
+
 def on_menu_change():
     # Picking a page in the menu always leaves the edit screen and any open delete question.
     st.session_state.pop("edit_id", None)
@@ -208,6 +223,7 @@ def transactions_page(user_id):
     h1.title("Transactions")
     h1.caption("Review, filter, and manage income and expenses.")
     run_pending_delete(user_id)
+    run_pending_transfer_delete(user_id)
     show_flash()
     h2.button("+ Add transaction", type="primary", on_click=go_to_add,
               width="stretch")
@@ -218,13 +234,20 @@ def transactions_page(user_id):
         period = f1.date_input("Dates", value=(default_start, date.today()))
         cats = f2.multiselect("Category", sorted(set(tx.EXPENSE_CATEGORIES + tx.INCOME_CATEGORIES)),
                               placeholder="All categories")
-        types = f3.multiselect("Type", ["expense", "income"], placeholder="All")
+        types = f3.multiselect("Type", ["expense", "income", "transfer"], placeholder="All",
+                               format_func=str.capitalize)
 
     start, end = (period if isinstance(period, tuple) and len(period) == 2
                   else (period[0] if isinstance(period, tuple) else period, None))
-    rows = tx.filter_transactions(conn, user_id, start, end, cats, types)
+    money_types = [t for t in (types or []) if t != "transfer"]
+    show_money = not types or bool(money_types)
+    rows = (tx.filter_transactions(conn, user_id, start, end, cats, money_types or None)
+            if show_money else [])
+    # SCG-160: transfers are listed with their own label but never counted in totals.
+    transfers = ([] if cats or (types and "transfer" not in types)
+                 else trf.list_transfers(conn, user_id, start, end))
 
-    if not rows:
+    if not rows and not transfers:
         st.info("No transactions match these filters. Add a transaction or import a diary.")
         return
 
@@ -232,9 +255,11 @@ def transactions_page(user_id):
         r["rate"] = (rates.rate_used(date.fromisoformat(r["tx_date"]))
                      if r["currency"] == "KHR" else None)
         r["usd"] = tx.spent_usd(r)          # paid - change received (SCG-157)
-    df = pd.DataFrame(rows)
-    spend = df.loc[df.tx_type == "expense", "usd"].sum()
-    income = df.loc[df.tx_type == "income", "usd"].sum()
+    df = pd.DataFrame(rows, columns=["tx_date", "tx_type", "amount", "currency", "change_amount",
+                                     "change_currency", "usd", "category", "payment_method",
+                                     "note"] if not rows else None)
+    spend = df.loc[df.tx_type == "expense", "usd"].sum() if rows else 0.0
+    income = df.loc[df.tx_type == "income", "usd"].sum() if rows else 0.0
     net = income - spend
     today_rate = rates.rate_used(date.today())
 
@@ -245,9 +270,19 @@ def transactions_page(user_id):
         ("Rate used today", f"{today_rate.khr_per_usd:,.0f}",
          "KHR = $1 · NBC" + (" (earlier day)" if today_rate.filled else ""), theme.TEAL),
     ]), unsafe_allow_html=True)
-    st.caption(f"{len(df)} transactions in this view.")
+    shown_transfers = []
+    for t in transfers:
+        shown_transfers.append({
+            **t, "tx_type": "transfer", "category": trf.label(t), "payment_method": "Transfer",
+            "usd": tx.to_usd(t["amount"], t["currency"], t["tx_date"]),
+            "rate": (rates.rate_used(date.fromisoformat(t["tx_date"]))
+                     if t["currency"] == "KHR" else None)})
+    note = (f" Plus {len(transfers)} transfer(s) between your own accounts: listed, "
+            "but not counted as income or spending." if transfers else "")
+    st.caption(f"{len(rows)} transactions in this view.{note}")
 
-    st.markdown(theme.tx_table(rows), unsafe_allow_html=True)
+    listed = sorted(rows + shown_transfers, key=lambda r: (r["tx_date"], r["id"]), reverse=True)
+    st.markdown(theme.tx_table(listed), unsafe_allow_html=True)
     st.divider()
     st.subheader("Manage transactions")
     for row in rows:
@@ -267,9 +302,20 @@ def transactions_page(user_id):
                            on_click=confirm_delete, args=(row["id"], label))
                 no.button("Cancel", key=f"no-{row['id']}", on_click=cancel_delete)
 
+    if transfers:
+        st.subheader("Transfers (not counted in totals)")
+        for t in transfers:
+            left, middle, delete = st.columns([4, 2, 2], vertical_alignment="center")
+            left.write(f"{t['tx_date']} · ⇄ {trf.label(t)}")
+            middle.write(theme.money(t["amount"], t["currency"]).replace("$", "\\$"))
+            delete.button("Delete transfer", key=f"del-transfer-{t['id']}",
+                          on_click=ask_delete_transfer, args=(t["id"],))
+
     st.caption("USD uses the National Bank of Cambodia official rate of each "
                "transaction's day. On days with no official rate (weekends, "
                "holidays) the last earlier rate is used and its date is shown.")
+    if not rows:
+        return
 
     export = df[["tx_date", "tx_type", "amount", "currency", "change_amount", "change_currency",
                  "usd", "category", "payment_method", "note"]].round({"usd": 2})
@@ -307,8 +353,11 @@ def add_page(user_id):
     st.caption("Record it now. Understand it later.")
 
     with st.container(border=True):
-        tx_type = st.radio("Transaction type", ["expense", "income"],
+        tx_type = st.radio("Transaction type", ["expense", "income", "transfer"],
                            format_func=str.capitalize, horizontal=True)
+        if tx_type == "transfer":
+            transfer_form(user_id)
+            return
         # Outside the form so the amount box and the rate update straight away.
         c1, c2 = st.columns(2)
         currency = c1.radio("Currency", tx.CURRENCIES, horizontal=True)
@@ -362,6 +411,34 @@ def add_page(user_id):
             st.success(f"Saved: {shown} on {category}.".replace("$", "\\$"))
             if watch:
                 show_budget_alerts(budgets.new_alerts(before, month_alerts(user_id, alert_month)))
+
+
+def transfer_form(user_id):
+    """SCG-160: move money between your own accounts (not income, not spending)."""
+    st.caption("Moving money between your own accounts, e.g. taking cash from an ATM. "
+               "It is not income or spending, so totals don't change.")
+    c1, c2 = st.columns(2)
+    currency = c1.radio("Currency", tx.CURRENCIES, horizontal=True, key="transfer-cur")
+    tx_date = c2.date_input("Date", value=date.today(), max_value=date.today(), key="transfer-date")
+    with st.form("add_transfer", clear_on_submit=True, border=False):
+        c3, c4, c5 = st.columns(3)
+        amount = c3.number_input(f"Amount ({currency})", min_value=0.0,
+                                 step=0.25 if currency == "USD" else 500.0,
+                                 format="%.2f" if currency == "USD" else "%.0f")
+        from_account = c4.selectbox("From", trf.ACCOUNTS, index=trf.ACCOUNTS.index("Mobile banking / QR"))
+        to_account = c5.selectbox("To", trf.ACCOUNTS, index=trf.ACCOUNTS.index("Cash"))
+        note = st.text_input("Note (optional)", max_chars=200, placeholder="e.g. ATM near campus")
+        saved = st.form_submit_button("Save transfer", type="primary")
+    if saved:
+        t = trf.Transfer(tx_date, amount, currency, from_account, to_account, note)
+        problems = trf.validate_transfer(t)
+        if problems:
+            for p in problems:
+                st.error(p)
+        else:
+            trf.add_transfer(conn, user_id, t)
+            st.success(f"Saved transfer: {theme.money(amount, currency)} from {from_account} "
+                       f"to {to_account}. Not counted as spending.".replace("$", "\\$"))
 
 
 def edit_page(user_id):

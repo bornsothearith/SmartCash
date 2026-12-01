@@ -102,6 +102,7 @@ table.sc-table th.num {{ text-align:right; }}
 .sc-user {{ border-top:1px solid var(--border); padding-top:.8rem; margin:1rem 0 .4rem;
            font-size:.85rem; color:var(--muted); }}
 .sc-user b {{ color:var(--navy); }}
+.sc-transfer {{ color:#64748B; font-style:italic; }}
 .sc-demo {{ background:#FFF4E5; border:1px solid #F5C98B; border-radius:10px;
            padding:.55rem .9rem; margin:.2rem 0 .8rem; color:#7A4A00; font-size:.9rem; }}
 .sc-note {{ background:#E9F6F5; border:1px solid #BFE5E2; border-radius:12px;
@@ -196,7 +197,8 @@ def tx_table(rows):
     body = []
     for r in rows:
         kind = r["tx_type"].capitalize()
-        kind_html = f"<span class='sc-income'>{kind}</span>" if kind == "Income" else kind
+        kind_html = (f"<span class='sc-income'>{kind}</span>" if kind == "Income" else
+                     f"<span class='sc-transfer'>⇄ {kind}</span>" if kind == "Transfer" else kind)
         usd = f"${r['usd']:,.2f}"
         if r["currency"] == "KHR" and r.get("rate"):
             usd += f"<br><span class='sc-rate'>{escape(rate_text(r['rate']))}</span>"

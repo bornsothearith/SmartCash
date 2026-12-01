@@ -78,6 +78,21 @@ CREATE TABLE IF NOT EXISTS budgets (
 );
 """
 
+TRANSFERS_TABLE = """
+CREATE TABLE IF NOT EXISTS transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tx_date TEXT NOT NULL,                    -- SCG-160 (same as migrations/008_transfers.sql)
+    amount REAL NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL CHECK (currency IN ('USD', 'KHR')),
+    from_account TEXT NOT NULL,
+    to_account TEXT NOT NULL CHECK (to_account <> from_account),
+    note TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0 CHECK (is_demo IN (0, 1)),
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
 
 GOALS_TABLE = """
 CREATE TABLE IF NOT EXISTS savings_goals (
@@ -191,6 +206,7 @@ def connect(path=None):
     conn.executescript(CONSENT_TABLE)
     conn.executescript(BUDGETS_TABLE)
     conn.executescript(GOALS_TABLE)
+    conn.executescript(TRANSFERS_TABLE)
     _add_user_id_to_old_table(conn)
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)
