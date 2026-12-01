@@ -9,7 +9,7 @@ data/synthetic/
 .env
 .env.*
 .streamlit/secrets.toml
-
+.venv
 # --- Python ---
 __pycache__/
 .pytest_cache/
