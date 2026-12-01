@@ -17,7 +17,7 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import analytics, auth, budgets, config, consent, db, plans, rates
+from smartcash import analytics, auth, budgets, config, consent, db, outliers, plans, rates
 from smartcash import study_insights as study
 from smartcash import diary_import
 from smartcash import transactions as tx
@@ -735,6 +735,9 @@ def study_insights_page(user_id):
     if frame.empty:
         st.info("No spending recorded yet. Insights appear once people add transactions.")
         return
+    # SCG-44: likely typing mistakes are left out so they don't distort the charts.
+    flagged = outliers.flag(frame)
+    frame = outliers.clean(frame, flagged)
     shares = study.category_share(frame)
     days = (frame.tx_date.max() - frame.tx_date.min()).days + 1
     st.markdown(theme.cards([
@@ -765,6 +768,28 @@ def study_insights_page(user_id):
             st.dataframe(shares.rename(columns={"category": "Category",
                                                 "usd": "Group total (USD)",
                                                 "share_percent": "Share (%)"}), hide_index=True)
+    show_outlier_summary(flagged)
+
+
+def show_outlier_summary(flagged):
+    """SCG-44: how many unusual expenses were found and what happened to them (counts only)."""
+    removed = int((flagged.decision == outliers.REMOVE).sum()) if len(flagged) else 0
+    with st.expander(f"Unusual expenses: {len(flagged)} found, {removed} removed"):
+        st.caption(f"Rule: in each category with at least {outliers.MIN_ROWS} expenses, an "
+                   f"amount outside Q1 - {outliers.IQR_FACTOR} x IQR to Q3 + "
+                   f"{outliers.IQR_FACTOR} x IQR is unusual. Amounts over "
+                   f"{outliers.ERROR_RATIO}x the category median in everyday categories are "
+                   "treated as typing mistakes and left out of the charts above; every other "
+                   "unusual amount is kept. Nothing is deleted from anyone's records.")
+        if flagged.empty:
+            st.write("No unusual expenses right now.")
+            return
+        st.dataframe(outliers.summary(flagged).rename(columns={
+            "category": "Category", "direction": "Unusually", "decision": "Decision",
+            "expenses": "Expenses"}), hide_index=True)
+        reasons = flagged.drop_duplicates(["category", "direction", "decision"])
+        for _, row in reasons.iterrows():
+            st.markdown(f"- **{row.decision}**: {row.reason}".replace("$", "\\$"))
 
 
 def plans_page():

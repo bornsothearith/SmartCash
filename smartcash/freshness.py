@@ -22,6 +22,7 @@ RELOAD_ORDER = [
     "smartcash.consent",
     "smartcash.analytics",
     "smartcash.descriptive_stats",
+    "smartcash.outliers",
     "smartcash.rates",
     "smartcash.validation.transaction_validation",
     "smartcash.validation.import_validation",
