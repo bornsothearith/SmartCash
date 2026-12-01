@@ -193,6 +193,25 @@ def forecast_accuracy(weekly):
     return {"checks": frame, "mae": mae, "percent": percent}
 
 
+def likely_range(fc, accuracy):
+    """SCG-65 (Premium): likely range for next week, built from the model's past errors.
+
+    With past checks: estimate +/- the average error (MAE) of those checks, never below $0,
+    plus how many past weeks really fell inside a range of that width ("hits" of "checked").
+    Without checks yet (under 5 weeks of history): the lowest to highest of the last 4 weeks.
+    Returns {"low", "high", "from_errors", "hits", "checked"}.
+    """
+    if accuracy is None:
+        return {"low": fc["low"], "high": fc["high"], "from_errors": False,
+                "hits": None, "checked": 0}
+    mae = accuracy["mae"]
+    checks = accuracy["checks"]
+    hits = int((checks.off_by <= mae).sum())
+    return {"low": round(max(0.0, fc["estimate"] - mae), 2),
+            "high": round(fc["estimate"] + mae, 2),
+            "from_errors": True, "hits": hits, "checked": len(checks)}
+
+
 # ---------------- charts ----------------
 def _style(chart, title, subtitle=""):
     return (chart.properties(title=alt.TitleParams(title, subtitle=subtitle or None,

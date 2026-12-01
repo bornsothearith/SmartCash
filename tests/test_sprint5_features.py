@@ -1,4 +1,5 @@
 """SCG-53 Overview filters, SCG-54 Study insights, SCG-56 Monthly budgets."""
+import re
 from datetime import date, timedelta
 
 import pandas as pd
@@ -383,10 +384,11 @@ def test_forecast_range_locked_on_free_and_shown_on_premium(app):
         tx.add_transaction(c, uid, expense(amount, "Transport", monday - timedelta(weeks=weeks_ago)))
     go(app, "Forecast")
     html = " ".join(m.value for m in app.main.markdown)
-    assert "🔒 Premium" in html and "$12 - $30" not in html and LOCK in html
+    shown = re.compile(r"\$[\d,]+ - \$[\d,]+")                       # a "$low - $high" range
+    assert "🔒 Premium" in html and not shown.search(html) and LOCK in html
     premium_on(app)
     html = " ".join(m.value for m in app.main.markdown)
-    assert "$12 - $30" in html and LOCK not in html
+    assert shown.search(html) and LOCK not in html
 
 
 def test_budgets_locked_at_three_on_free_but_not_on_premium(app):
@@ -404,3 +406,40 @@ def test_budgets_locked_at_three_on_free_but_not_on_premium(app):
     assert not app.exception
     assert len(budgets.list_budgets(c, uid, month)) == 4
     assert "4 budgets (no limit on Premium)" in " ".join(x.value for x in app.caption)
+
+
+# ---------------- SCG-65 Premium forecast range from model errors ----------------
+def test_likely_range_uses_past_errors():
+    from smartcash.ui import charts
+    weekly = _weeks([10, 20, 30, 40, 50, 20])
+    fc, acc = charts.forecast(weekly), charts.forecast_accuracy(weekly)
+    rng = charts.likely_range(fc, acc)
+    # estimate = mean(30, 40, 50, 20) = 35; past errors 25 and 15 -> MAE 20 -> 15 to 55
+    assert (rng["low"], rng["high"]) == (15, 55) and rng["from_errors"]
+    assert (rng["hits"], rng["checked"]) == (1, 2)            # only the 15-off week was inside
+
+
+def test_likely_range_never_below_zero_and_falls_back_without_history():
+    from smartcash.ui import charts
+    weekly = _weeks([0, 0, 100, 0, 0, 0])
+    rng = charts.likely_range(charts.forecast(weekly), charts.forecast_accuracy(weekly))
+    assert rng["low"] == 0 and rng["high"] > 0
+    short = _weeks([12, 20, 16, 30])
+    rng = charts.likely_range(charts.forecast(short), charts.forecast_accuracy(short))
+    assert (rng["low"], rng["high"], rng["from_errors"]) == (12, 30, False)
+
+
+def test_forecast_range_from_errors_on_premium_only(app):
+    c, uid = login(app)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    for weeks_ago, amount in enumerate([12, 20, 16, 30, 18, 25, 22, 14], start=1):
+        tx.add_transaction(c, uid, expense(amount, "Transport", monday - timedelta(weeks=weeks_ago)))
+    go(app, "Forecast")
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "usual error" not in html and LOCK in html                 # Free: locked, no numbers
+    chart = app.get("vega_lite_chart")[0].proto.spec
+    assert "likely range" not in chart                                 # Free chart: no shading
+    premium_on(app)
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "estimate ± usual error" in html and "past weeks inside" in html and LOCK not in html
+    assert "shaded = likely range" in app.get("vega_lite_chart")[0].proto.spec

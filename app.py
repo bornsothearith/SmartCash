@@ -905,9 +905,15 @@ def forecast_page(user_id):
                          f"average over {weeks} past week{'s' if weeks != 1 else ''}{share}",
                          theme.PURPLE)
     premium = current_plan() == plans.PREMIUM
-    range_card = (("Likely range", f"${fc['low']:,.0f} - ${fc['high']:,.0f}",
-                   "lowest to highest recent week", theme.TEAL) if premium else
-                  ("Likely range", "🔒 Premium", "turn on Premium to see it", theme.TEAL))
+    # SCG-65: range from the model's past errors (Premium only; Free never computes or shows it)
+    rng = charts.likely_range(fc, accuracy) if premium else None
+    if rng:
+        fc = {**fc, "low": rng["low"], "high": rng["high"]}
+        how = (f"estimate ± usual error · {rng['hits']} of {rng['checked']} past weeks inside"
+               if rng["from_errors"] else "lowest to highest recent week (5+ weeks: from errors)")
+        range_card = ("Likely range", f"${rng['low']:,.0f} - ${rng['high']:,.0f}", how, theme.TEAL)
+    else:
+        range_card = ("Likely range", "🔒 Premium", "turn on Premium to see it", theme.TEAL)
     st.markdown(theme.cards([
         ("Likely spending", f"${fc['estimate']:,.2f}", "average of last 4 full weeks", theme.BLUE),
         range_card,
