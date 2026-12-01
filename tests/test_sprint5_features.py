@@ -233,7 +233,29 @@ def test_study_page_combines_users_without_names(app):
     assert ">2<" in html                                   # two people in the group
     assert "secretname" not in html and "tester5" not in html
     assert len(app.get("vega_lite_chart")) == 3      # payday, weekday/weekend, share
-    assert any("Statistical test" in e.label for e in app.expander)   # SCG-45
+    assert any("Statistical test (H1: spending after payday)" in e.label for e in app.expander)
+    assert any("Statistical test (H2: weekday vs weekend)" in e.label for e in app.expander)   # SCG-45
+
+
+def test_study_page_runs_h1_test_on_full_real_diary_data(app):
+    c, uid = login(app)
+    other = auth.create_user(c, "real_peer_2", PW, PW)
+    start = date.today() - timedelta(days=48)       # 49 days (after Week 6)
+    for u_id, shift in [(uid, 0), (other, 4)]:
+        for offset in range(49):
+            day = start + timedelta(days=offset)
+            if offset % 14 == shift:
+                tx.add_transaction(c, u_id, expense(100, "Allowance", day, tx_type="income"))
+            since = (offset - shift) % 14
+            amount = 16 if (offset >= shift and since < 3) else 4
+            tx.add_transaction(c, u_id, expense(amount, "Food & drinks", day))
+    go(app, "Study Insights")
+    html = " ".join(m.value for m in app.main.markdown)
+    assert "H1: do people spend more right after income arrives?" in html
+    assert "full real diary data covering 49 days" in html
+    assert "Effect size:" in html
+    assert "Post-payday warning supported" in " ".join(w.value for w in app.warning)
+    assert "real_peer_2" not in html and "tester5" not in html
 
 
 # ---------------- SCG-57 budget vs actual ----------------

@@ -754,6 +754,27 @@ def study_insights_page(user_id):
     with st.expander("Show data"):
         st.dataframe(curve.rename(columns={"day_of_month": "Day of month",
                                            "usd": "Average per person (USD)"}), hide_index=True)
+    with st.expander("Statistical test (H1: spending after payday)"):
+        try:
+            h1_result = stats_test.payday_spending_test(conn)
+        except ValueError as exc:
+            st.caption(str(exc))
+            if st.checkbox("Preview H1 test with demo data (not a real study finding)",
+                           key="h1_demo_preview"):
+                try:
+                    preview = stats_test.payday_spending_test(conn, include_demo=True)
+                except ValueError as preview_exc:
+                    st.caption(str(preview_exc))
+                else:
+                    st.markdown(stats_test.format_payday_result(preview))
+        else:
+            st.markdown(stats_test.format_payday_result(h1_result))
+            if h1_result["should_warn"]:
+                st.warning(
+                    f"Post-payday warning supported: spending is significantly higher "
+                    f"during the {h1_result['window_days']} days after income arrives.",
+                    icon="⚠️",
+                )
 
     left, right = st.columns([1, 1.4])
     with left:

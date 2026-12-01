@@ -65,6 +65,12 @@ Then click **Sign up** and make an account (use a nickname, not your real name).
   Student's t, Welch's t and Mann-Whitney U; the app reports the p-value and Cohen's
   d or rank-biserial effect size under **Study Insights**. Method:
   [docs/statistical-test-h2.md](docs/statistical-test-h2.md).
+- **SCG-47 (SC-35):** Post-payday spending (H1) is tested in
+  `smartcash/statistical_tests.py` using full real diary data (after Week 6, ≥42 days).
+  It compares person-day spending 0–2 days after income against other days, checks
+  assumptions, reports the one-sided test, effect size, and whether the data support
+  post-payday spending warnings under **Study Insights**. Method:
+  [docs/statistical-test-h1.md](docs/statistical-test-h1.md).
 
 Install the updated requirements before restarting the app. Startup adds the
 `diary_import_keys` table without deleting existing transactions. Existing
