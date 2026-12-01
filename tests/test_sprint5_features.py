@@ -240,7 +240,8 @@ def test_study_page_combines_users_without_names(app, monkeypatch):
     assert any("Statistical test (H2: weekday vs weekend)" in e.label for e in app.expander)   # SCG-45
 
 
-def test_study_page_runs_h1_test_on_full_real_diary_data(app):
+def test_study_page_runs_h1_test_on_full_real_diary_data(app, monkeypatch):
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")   # page is hidden by default
     c, uid = login(app)
     other = auth.create_user(c, "real_peer_2", PW, PW)
     start = date.today() - timedelta(days=48)       # 49 days (after Week 6)
