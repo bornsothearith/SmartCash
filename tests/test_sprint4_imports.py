@@ -110,3 +110,41 @@ def test_rejected_clean_write_releases_key(tmp_path, monkeypatch):
     assert conn.execute('SELECT COUNT(*) FROM diary_import_keys').fetchone()[0] == 0
     assert diary_import.import_csv(conn, 1, csv_file([VALID]))['imported'] == 1
     conn.close()
+
+
+# ---------------- SCG-38: rejection reasons are plain English sentences ----------------
+@pytest.mark.parametrize('field,value,expected', [
+    ('amount', '0', 'Amount must be more than 0.'),
+    ('amount', '-1', 'Amount must be more than 0.'),
+    ('amount', 'abc', 'Amount must be a number.'),
+    ('amount', 'NaN', 'Amount must be a number.'),
+    ('amount', '', 'Amount is required.'),
+    ('amount', 'inf', 'Amount must be a normal number, not infinity.'),
+    ('currency', 'EUR', 'Currency must be USD or KHR.'),
+    ('tx_type', 'refund', 'Type must be expense or income.'),
+    ('category', 'Unknown', "Category 'Unknown' is not in the list."),
+    ('payment_method', 'Unknown', 'Payment method must be Cash, Mobile banking / QR, Card or Other.'),
+    ('tx_date', 'not a date', 'Date must be a real date (for example 2026-11-18) and not in the future.'),
+    ('category', 'Allowance', 'Category does not match the type'),
+])
+def test_reason_is_one_plain_sentence(field, value, expected):
+    reasons = validate_row({**VALID, field: value})
+    assert len(reasons) == 1, reasons                      # one problem -> one message
+    assert reasons[0].startswith(expected)
+    assert not any(code in reasons[0] for code in ('isin(', 'greater_than', 'dtype', 'tx_', '_method'))
+
+
+def test_missing_column_names_the_column():
+    row = dict(VALID)
+    del row['currency']
+    assert validate_row(row) == ['Currency column is missing.']
+
+
+def test_import_log_shows_plain_reasons(tmp_path):
+    conn = setup_db(tmp_path / 'plain.db')
+    bad = dict(VALID, amount='0')
+    result = diary_import.import_csv(conn, 1, csv_file([VALID, bad]))
+    assert result['imported'] == 1
+    assert [r['reason'] for r in result['rejected']] == ['Amount must be more than 0.']
+    records = list(csv.DictReader(io.StringIO(diary_import.rejection_csv(conn, 1).decode('utf-8-sig'))))
+    assert records[0]['reason'] == 'Amount must be more than 0.'   # same sentence in the CSV log

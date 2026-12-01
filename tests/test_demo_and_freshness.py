@@ -16,46 +16,58 @@ def conn_uid(tmp_path):
     return c, auth.create_user(c, "demo_user", PW, PW)
 
 
-# ---------------- demo data ----------------
-def test_demo_income_is_varied_realistic_and_inside_8_weeks(conn_uid):
+# ---------------- demo data (presentation: 3 months of realistic, fake data) ----------------
+def test_demo_has_enough_income_and_spending(conn_uid):
     c, uid = conn_uid
-    added = tx.load_demo_income(c, uid, today=TODAY)
+    added = tx.reset_demo_data(c, uid, today=TODAY)
     rows = tx.filter_transactions(c, uid)
-    assert added == len(rows) == tx.DEMO_INCOME >= 40
-    assert all(r["tx_type"] == "income" and r["is_demo"] == 1 for r in rows)
-    assert {r["category"] for r in rows} == {"Allowance", "Scholarship", "Part-time job", "Gift"}
-    assert {r["currency"] for r in rows} == {"USD", "KHR"}
-    days = [date.fromisoformat(r["tx_date"]) for r in rows]
-    assert min(days) >= TODAY - timedelta(days=tx.DEMO_DAYS - 1) and max(days) <= TODAY
-    assert sum(r["category"] == "Allowance" for r in rows) == 8      # one per week
+    assert added["income"] >= 40 and added["expenses"] >= 30
+    assert len(rows) == added["income"] + added["expenses"]
+    assert all(r["is_demo"] == 1 and r["note"].startswith("Demo:") for r in rows)
 
 
-def test_demo_expenses_spread_over_8_weeks(conn_uid):
+def test_demo_is_valid_realistic_and_inside_3_months():
+    rows = tx.presentation_demo_rows(TODAY)
+    assert all(not tx.validate_transaction(t, today=TODAY) for t in rows)     # every row valid
+    days = [t.tx_date for t in rows]
+    assert min(days) == TODAY - timedelta(days=tx.DEMO_MONTHS_DAYS - 1) and max(days) <= TODAY
+    spent = {t.category for t in rows if t.tx_type == "expense"}
+    earned = {t.category for t in rows if t.tx_type == "income"}
+    assert {"Food & drinks", "Transport", "Groceries", "Rent & utilities"} <= spent
+    assert len(spent) >= 8                                                    # rich category chart
+    assert earned == {"Allowance", "Part-time job", "Scholarship", "Gift"}
+    assert {t.currency for t in rows} == {"USD", "KHR"}
+    assert all(t.amount % 500 == 0 for t in rows if t.currency == "KHR")      # real riel prices
+    assert any(t.change_amount for t in rows)                                 # "pay $, get riel back"
+    food = sum(t.category == "Food & drinks" for t in rows)
+    rent = sum(t.category == "Rent & utilities" for t in rows)
+    assert food > 10 * rent                                                   # food is everyday, rent monthly
+
+
+def test_demo_month_looks_like_a_student(conn_uid):
+    """Last 30 days: income and spending in a believable range, small positive savings."""
+    from smartcash import analytics
     c, uid = conn_uid
-    tx.load_demo_data(c, uid, n=tx.DEMO_EXPENSES, days=tx.DEMO_DAYS, today=TODAY)
-    rows = tx.filter_transactions(c, uid)
-    assert len(rows) == tx.DEMO_EXPENSES >= 30
-    days = {date.fromisoformat(r["tx_date"]) for r in rows}
-    assert min(days) >= TODAY - timedelta(days=tx.DEMO_DAYS - 1) and max(days) <= TODAY
-    assert min(days) < TODAY - timedelta(days=28)      # really goes back further than 4 weeks
+    tx.reset_demo_data(c, uid, today=TODAY)
+    m = analytics.period_metrics(c, uid, TODAY - timedelta(days=29), TODAY)["current"]
+    assert 150 <= m["spending"] <= 500 and 150 <= m["income"] <= 600
+    assert 0 < m["savings_rate"] < 40
 
 
-def test_demo_data_is_the_same_every_time(tmp_path):
-    def load(name):
-        c = db.connect(tmp_path / name)
-        uid = auth.create_user(c, "u_" + name[:3], PW, PW)
-        tx.load_demo_income(c, uid, today=TODAY)
-        return [(r["tx_date"], r["amount"], r["category"]) for r in tx.filter_transactions(c, uid)]
-    assert load("a.db") == load("b.db")
+def test_demo_data_is_the_same_every_time():
+    a = [(t.tx_date, t.amount, t.category) for t in tx.presentation_demo_rows(TODAY)]
+    b = [(t.tx_date, t.amount, t.category) for t in tx.presentation_demo_rows(TODAY)]
+    assert a == b
 
 
 def test_remove_demo_keeps_real_rows(conn_uid):
     c, uid = conn_uid
     tx.add_transaction(c, uid, tx.Transaction(TODAY, "income", 5, "USD", "Gift", "Cash", "real"))
-    tx.load_demo_income(c, uid, today=TODAY)
-    tx.load_demo_data(c, uid, n=tx.DEMO_EXPENSES, days=tx.DEMO_DAYS, today=TODAY)
+    tx.reset_demo_data(c, uid, today=TODAY)
+    assert tx.has_demo_data(c, uid)
     tx.clear_demo_data(c, uid)
     assert [r["note"] for r in tx.filter_transactions(c, uid)] == ["real"]
+    assert not tx.has_demo_data(c, uid)
 
 
 # ---------------- fresh code after a push ----------------

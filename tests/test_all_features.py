@@ -12,7 +12,7 @@ from smartcash import auth, budgets, config, db
 from smartcash import transactions as tx
 
 PW = "secret123"
-PAGES = ["Overview", "Transactions", "Budgets", "Forecast", "Study Insights",
+PAGES = ["Overview", "Transactions", "Budgets", "Forecast",
          "Add transaction", "Import diary"]
 
 
@@ -218,14 +218,16 @@ def test_demo_data_add_and_remove(app, user):
     app.run()
     tx.add_transaction(c, uid, expense(note="my own"))          # real row must survive
     app.run()
-    button(app, f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)").click().run()
+    button(app, tx.DEMO_BUTTON).click().run()
     assert not app.exception, app.exception
     rows = tx.filter_transactions(c, uid)
-    assert sum(r["tx_type"] == "expense" and r["is_demo"] for r in rows) == tx.DEMO_EXPENSES >= 30
-    income = [r for r in rows if r["tx_type"] == "income"]
-    assert len(income) == tx.DEMO_INCOME >= 40 and all(r["is_demo"] for r in income)
+    demo = [r for r in rows if r["is_demo"]]
+    assert sum(r["tx_type"] == "expense" for r in demo) >= 30
+    income = [r for r in demo if r["tx_type"] == "income"]
+    assert len(income) >= 40
     assert {r["category"] for r in income} <= set(tx.INCOME_CATEGORIES)
-    assert "$" in text(app) and not app.exception                # totals show income
+    assert all(r["note"].startswith("Demo:") for r in demo)       # clearly labelled
+    assert "Demo data" in text(app)                                # banner on the page
     button(app, "Remove demo data").click().run()
     assert [r["note"] for r in tx.filter_transactions(c, uid)] == ["my own"]
 
@@ -267,7 +269,7 @@ def test_log_out_clears_everything(app, user):
 def test_every_page_opens_after_demo_button(app, user, page):
     """The exact path that broke on the live app: click the demo button, then visit every page."""
     app.run()
-    button(app, f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)").click().run()
+    button(app, tx.DEMO_BUTTON).click().run()
     assert not app.exception, app.exception
     go(app, page)
 
@@ -276,11 +278,11 @@ def test_demo_button_twice_does_not_double(app, user):
     c, uid = user
     tx.add_transaction(c, uid, expense(note="my own"))
     app.run()
-    label = f"Add demo data ({tx.DEMO_EXPENSES} expenses + {tx.DEMO_INCOME} income)"
-    button(app, label).click().run()
-    button(app, label).click().run()
+    one_set = len(tx.presentation_demo_rows())
+    button(app, tx.DEMO_BUTTON).click().run()
+    button(app, tx.DEMO_BUTTON).click().run()
     rows = tx.filter_transactions(c, uid)
-    assert len(rows) == tx.DEMO_EXPENSES + tx.DEMO_INCOME + 1      # one demo set + my own row
+    assert len(rows) == one_set + 1                                 # one demo set + my own row
     assert sum(r["note"] == "my own" for r in rows) == 1
 
 
@@ -292,3 +294,17 @@ def test_sidebar_starts_open_and_can_be_reopened():
     assert "display:none" not in theme.CSS.split('header[data-testid="stHeader"]')[1].split("}")[0]
     assert 'stExpandSidebarButton' in theme.CSS
     assert 'initial_sidebar_state="expanded"' in (Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8")
+
+
+def test_study_insights_is_hidden_from_the_menu(app, user):
+    """Hidden until real participants exist (see docs/HANDOFF.md); the code is kept."""
+    app.session_state["page"] = "Study Insights"          # e.g. an old browser session
+    app.run()
+    assert not app.exception and app.title[0].value == "Transactions"
+    assert "Study Insights" not in app.sidebar.radio[0].options
+
+
+def test_study_insights_can_be_switched_back_on(app, user, monkeypatch):
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")
+    app.run()
+    assert "Study Insights" in app.sidebar.radio[0].options

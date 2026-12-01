@@ -10,6 +10,15 @@ data/synthetic/
 .env.*
 .streamlit/secrets.toml
 .venv
+
+# --- Removed in SCG-68: personal data / passwords, never commit again ---
+databse.txt
+database.txt
+*password*.txt
+data/Jira*.csv
+Jira*.csv
+*jira*export*.csv
+
 # --- Python ---
 __pycache__/
 .pytest_cache/

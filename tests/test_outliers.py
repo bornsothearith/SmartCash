@@ -84,6 +84,7 @@ def test_works_on_synthetic_study_data():
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setenv("SMARTCASH_SHOW_STUDY_INSIGHTS", "1")   # page is hidden by default
     return AppTest.from_file("../app.py", default_timeout=30)
 
 

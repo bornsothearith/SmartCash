@@ -123,7 +123,7 @@ def import_csv(conn, user_id, file_obj, mapping=None, date_format='%Y-%m-%d'):
             row['currency'] = str(row.get('currency') or '').upper()
             schema_errors = validate_row(row, date_format)
             if schema_errors:
-                raise ValueError('; '.join(schema_errors))
+                raise ValueError(' '.join(schema_errors))
             if row.get('tx_type', '').strip().lower() not in {'expense', 'income'}:
                 raise ValueError('Type must be expense or income.')
             if not math.isfinite(float(row['amount'])):
