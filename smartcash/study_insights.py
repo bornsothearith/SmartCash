@@ -30,20 +30,26 @@ def group_expenses(conn):
     return frame[["tx_date", "category", "usd"]], int(people)
 
 
-def _daily(frame, people):
+def daily_spending(frame, people):
     """Spending per person for EVERY day from the first to the last expense (0 when none)."""
     first, last = frame.tx_date.min(), frame.tx_date.max()
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     totals = frame.groupby("tx_date").usd.sum()
-    return pd.DataFrame({"day": days,
-                         "usd": [float(totals.get(d, 0.0)) / people for d in days]})
+    daily = pd.DataFrame({"day": days,
+                          "usd": [float(totals.get(d, 0.0)) / people for d in days]})
+    daily["day_type"] = ["Weekend" if d.weekday() >= 5 else "Weekday" for d in days]
+    return daily
+
+
+# Kept for older modules that used the private name.
+_daily = daily_spending
 
 
 def payday_curve(frame, people):
     """Average spending per person for each day of the month (1-31)."""
     if frame.empty or not people:
         return pd.DataFrame(columns=["day_of_month", "usd"])
-    daily = _daily(frame, people)
+    daily = daily_spending(frame, people)
     daily["day_of_month"] = [d.day for d in daily.day]
     out = daily.groupby("day_of_month", as_index=False).usd.mean()
     out["usd"] = out.usd.round(2)
@@ -54,8 +60,7 @@ def weekday_vs_weekend(frame, people):
     """Average spending per person on one weekday and on one weekend day."""
     if frame.empty or not people:
         return pd.DataFrame(columns=["day_type", "usd"])
-    daily = _daily(frame, people)
-    daily["day_type"] = ["Weekend" if d.weekday() >= 5 else "Weekday" for d in daily.day]
+    daily = daily_spending(frame, people)
     out = daily.groupby("day_type", as_index=False).usd.mean()
     out["usd"] = out.usd.round(2)
     return out.set_index("day_type").reindex(["Weekday", "Weekend"]).fillna(0).reset_index()

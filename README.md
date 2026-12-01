@@ -60,6 +60,11 @@ Then click **Sign up** and make an account (use a nickname, not your real name).
 - **SCG-50/51/52:** Overview contains period KPIs, weekly spending trends and
   category comparisons. All monetary analytics use USD equivalents.
 - **SCG-161:** The sprint review demonstration/submission remains a team delivery task.
+- **SCG-45 (SC-33):** Weekday vs weekend spending is tested in
+  `smartcash/statistical_tests.py`. Shapiro-Wilk and Levene checks choose between
+  Student's t, Welch's t and Mann-Whitney U; the app reports the p-value and Cohen's
+  d or rank-biserial effect size under **Study Insights**. Method:
+  [docs/statistical-test-h2.md](docs/statistical-test-h2.md).
 
 Install the updated requirements before restarting the app. Startup adds the
 `diary_import_keys` table without deleting existing transactions. Existing
