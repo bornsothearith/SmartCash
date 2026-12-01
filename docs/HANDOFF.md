@@ -43,9 +43,11 @@ What the next team (or the next sprint) needs to know. Keep it short and current
    4,100 KHR = $1. The app uses the daily NBC rate (SCG-28). OK for synthetic exploration only;
    switch to `rates.rate_used(day)` before using real data.
 3. **Login is lost on page reload.** Streamlit keeps the session only while the tab is open.
+4. **Recurring entries are added only when the app is opened** (SCG-79). There is no background
+   job, so a rule's entries for days nobody opened the app appear at the next login (no duplicates).
 
 ## Technical debt
-- **`app.py` is one large file (~900 lines).** Split it into one module per page (`pages/`).
+- **`app.py` is one large file (~1,300 lines).** Split it into one module per page (`pages/`).
 - **The schema is written twice:** `migrations/*.sql` (PostgreSQL) and the SQLite `CREATE TABLE`
   text in `smartcash/database/connection.py`. Keep them in sync, or run the same migrations on SQLite.
 - **Exchange rates are added by hand** (`data/exchange_rates.csv`). NBC blocks scripts, so a
@@ -59,13 +61,33 @@ What the next team (or the next sprint) needs to know. Keep it short and current
   "Remove demo data" deletes them.
 - **Secrets in git history** (see Security notes).
 
-## Next-version features
+## Recommended next-version features
+These 17 stories were moved out of Sprint 5 to the backlog (1 Dec 2026). They are the
+recommended starting point for the next version. "State today" says what is already in the code.
+
+| Story | What | State today |
+|---|---|---|
+| SCG-27 | Weekly diary reminders and checks | Not started |
+| SCG-40 | Totals reconciliation check | Not started (SCG-55 already checks 7 dashboard numbers against SQL) |
+| SCG-41 | One-command pipeline run | Not started |
+| SCG-46 | Test: food share by living situation (H3) | Not started; needs real participants |
+| SCG-48 | Test: cash vs digital spending (H4) | Not started; needs real participants |
+| SCG-58 | Forecast features | Not started |
+| SCG-59 | Baseline forecasts | Partly: the app uses a 4-week average with an accuracy check (SCG-62) |
+| SCG-60 | ML forecast models | Not started |
+| SCG-61 | Fair model evaluation | Not started |
+| SCG-71 | Usability test | Script, SUS survey and scoring script ready (`docs/usability-test.md`); no sessions run |
+| SCG-72 | Fix issues from testing | Not started; depends on SCG-71 |
+| SCG-74 | In-app payments for Premium | Not started; use a payment provider's sandbox first |
+| SCG-76 | Premium: savings goals | Built and live behind the Premium switch |
+| SCG-77 | Premium: monthly reports | Built and live behind the Premium switch (PDF/CSV) |
+| SCG-78 | Premium: forecast by category | Not built; the Plans page shows it as "coming soon" |
+| SCG-80 | Campus plan dashboard | Not started |
+| SCG-81 | Model monitoring | Not started; depends on SCG-60 |
+
+Also recommended:
 - **Real participants** for the study: recruit, consent in the app, then show Study Insights.
-- **Real Premium payments** (SCG-74), only through a payment provider's sandbox first.
-- **Campus plan dashboard** (SCG-80) for student groups.
-- **Weekly diary reminders** (SCG-27).
 - **Automatic exchange-rate updates** and **remember-me login**.
-- Remaining Sprint 5 items that did not fit before the deadline are listed in the sprint report.
 
 ## How to make the PDF of this file (for the LMS)
 `python scripts/make_handoff_pdf.py` writes `docs/HANDOFF.pdf` (needs `pip install markdown`
