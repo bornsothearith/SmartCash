@@ -20,14 +20,14 @@ A test (`tests/test_plans_doc.py`) checks that this file and the code list the s
 Always free, in both plans: transfers between own accounts, recurring transactions,
 first-time setup, CSV export and "delete all my data". Privacy features are never paid.
 
-## Plan limits (SCG-220 — the team must agree)
+## Plan limits (SCG-220)
 | Limit | Free | Premium | Where in the code |
 |---|---|---|---|
 | Budgets per month | 3 | No limit | `plans.FREE_BUDGET_LIMIT` |
 | Forecast range | Hidden (locked card, no shading on the chart) | Shown | `app.forecast_page` |
 | Price | $0 | Not set (willingness-to-pay check, SCG-67) | — |
 
-Agreed by the team on: ___ (date) · Present: ___ · Changes asked: ___
+Plan limits decided by the Product Owner.
 
 ## Why this split
 - Free must be useful alone: anyone can track, see the dashboard and get a forecast.
