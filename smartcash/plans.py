@@ -14,7 +14,7 @@ FEATURES = [
     ("Next-week forecast and its accuracy", "Yes", "Yes", "SCG-62", True),
     ("Forecast likely range", "Locked", "Yes", "SCG-65", True),
     ("Overspending alerts (80% and 100%)", "Locked", "Yes", "SCG-66", True),
-    ("Savings goals", "Locked", "Yes", "SCG-76", False),
+    ("Savings goals", "Locked", "Yes", "SCG-76", True),
     ("Monthly PDF/CSV reports", "Locked", "Yes", "SCG-77", False),
     ("Forecast by category", "Locked", "Yes", "SCG-78", False),
 ]

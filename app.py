@@ -18,7 +18,7 @@ import streamlit as st
 from smartcash import freshness
 freshness.reload_if_changed()
 
-from smartcash import analytics, auth, budgets, config, consent, db, outliers, plans, rates
+from smartcash import analytics, auth, budgets, config, consent, db, goals, outliers, plans, rates
 from smartcash import study_insights as study
 from smartcash import statistical_tests as stats_test
 from smartcash import diary_import
@@ -48,7 +48,7 @@ conn = get_connection()
 # and demo/synthetic data is never used for findings (SCG-29). The code is kept; see
 # docs/HANDOFF.md. Set the environment variable SMARTCASH_SHOW_STUDY_INSIGHTS=1 to show it.
 SHOW_STUDY_INSIGHTS = os.environ.get("SMARTCASH_SHOW_STUDY_INSIGHTS") == "1"
-PAGES = (["Overview", "Transactions", "Budgets", "Forecast"]
+PAGES = (["Overview", "Transactions", "Budgets", "Goals", "Forecast"]
          + (["Study Insights"] if SHOW_STUDY_INSIGHTS else [])
          + ["Add transaction", "Import diary", "Plans"])
 st.session_state.setdefault("page", "Transactions")
@@ -844,6 +844,91 @@ def show_outlier_summary(flagged):
             st.markdown(f"- **{row.decision}**: {row.reason}".replace("$", "\\$"))
 
 
+# ---------------- SCG-76: Premium savings goals ----------------
+GOAL_STYLE = {goals.REACHED: st.success, goals.ON_TRACK: st.success, goals.TIGHT: st.warning,
+              goals.NO_HISTORY: st.info, goals.UNLIKELY: st.error, goals.PASSED: st.error}
+
+
+def goal_action(action, goal_id):
+    # Only remember the click; the page does the work with this run's connection.
+    amount = st.session_state.get(f"goal-amount-{goal_id}", 0.0)
+    st.session_state.do_goal_action = (action, goal_id, amount)
+
+
+def goals_page(user_id):
+    """SCG-76 (Premium): a goal, a target date, progress and a feasibility estimate."""
+    st.title("Savings goals")
+    st.caption("Saving for something big? Set a target and a date, and see if your pace "
+               "gets you there.")
+    if current_plan() != plans.PREMIUM:
+        show_lock("Savings goals")
+        return
+
+    pending = st.session_state.pop("do_goal_action", None)
+    if pending:
+        action, goal_id, amount = pending
+        try:
+            if action == "delete":
+                goals.delete_goal(conn, user_id, goal_id)
+                st.session_state.flash = "Goal removed."
+            else:
+                goals.add_saving(conn, user_id, goal_id, amount)
+                st.session_state.flash = (f"Added ${amount:,.2f} to the goal." if amount > 0
+                                          else f"Took ${-amount:,.2f} out of the goal.")
+        except ValueError as problem:
+            st.error(str(problem).replace("$", "\\$"))
+    show_flash()
+
+    saved_goals = goals.list_goals(conn, user_id)
+    today = date.today()
+    with st.expander("Add a goal", expanded=not saved_goals):
+        with st.form("goal_form", clear_on_submit=True):
+            name = st.text_input("Goal", max_chars=goals.MAX_NAME, placeholder="e.g. New laptop")
+            c1, c2, c3 = st.columns(3)
+            target = c1.number_input("Target (USD)", min_value=1.0, value=300.0, step=10.0)
+            already = c2.number_input("Already saved (USD)", min_value=0.0, value=0.0, step=5.0)
+            when = c3.date_input("Target date", value=today + timedelta(days=180),
+                                 min_value=today + timedelta(days=1))
+            submitted = st.form_submit_button("Save goal", type="primary")
+        if submitted:
+            try:
+                goals.create_goal(conn, user_id, name, target, when, already)
+            except ValueError as problem:
+                st.error(str(problem).replace("$", "\\$"))
+            else:
+                st.session_state.flash = f"Goal saved: {name.strip()}."
+                st.rerun()
+
+    if not saved_goals:
+        st.info("No goals yet. Add one above.")
+        return
+    avg, months = goals.average_monthly_saving(conn, user_id)
+    if avg is None:
+        st.caption("Feasibility uses your average monthly saving (income minus spending), "
+                   "which needs at least one full month of records.")
+    else:
+        st.caption(f"Feasibility compares each goal with what you saved on average "
+                   f"(income minus spending) in your last {months} full month"
+                   f"{'s' if months != 1 else ''}: \\${avg:,.2f} a month. It is an estimate.")
+    for goal in saved_goals:
+        check = goals.feasibility(goal, avg)
+        with st.container(border=True):
+            st.markdown(
+                f"**{goal['name'].replace('$', '')}** — \\${goal['saved_usd']:,.2f} of "
+                f"\\${goal['target_usd']:,.2f} ({check['percent']:.0f}%) · "
+                f"target date {goal['target_date']:%d %b %Y}")
+            st.progress(check["percent"] / 100)
+            GOAL_STYLE[check["status"]](
+                f"**{check['status']}.** {check['message']}".replace("$", "\\$"))
+            amount_col, add_col, delete_col = st.columns([3, 1, 1], vertical_alignment="bottom")
+            amount_col.number_input("Put aside (USD, negative to take out)", value=10.0, step=5.0,
+                                    key=f"goal-amount-{goal['id']}")
+            add_col.button("Add", key=f"goal-add-{goal['id']}", on_click=goal_action,
+                           args=("add", goal["id"]))
+            delete_col.button("Delete", key=f"goal-delete-{goal['id']}", on_click=goal_action,
+                              args=("delete", goal["id"]))
+
+
 def plans_page():
     """SCG-64: what Free and Premium include, with locks on Premium features in Free mode."""
     st.title("Plans")
@@ -903,6 +988,8 @@ def main_app(user):
         overview_page(user["id"])
     elif st.session_state.page == "Budgets":
         budgets_page(user["id"])
+    elif st.session_state.page == "Goals":
+        goals_page(user["id"])
     elif st.session_state.page == "Forecast":
         forecast_page(user["id"])
     elif st.session_state.page == "Study Insights" and SHOW_STUDY_INSIGHTS:

@@ -79,6 +79,19 @@ CREATE TABLE IF NOT EXISTS budgets (
 """
 
 
+GOALS_TABLE = """
+CREATE TABLE IF NOT EXISTS savings_goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),   -- SCG-76
+    target_usd REAL NOT NULL CHECK (target_usd > 0),
+    saved_usd REAL NOT NULL DEFAULT 0 CHECK (saved_usd >= 0),
+    target_date TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
 # SCG-42 summary views (same columns as migrations/006_summary_views.sql).
 # Dropped and made again on every connect, so a changed definition always applies.
 SUMMARY_VIEWS = """
@@ -177,6 +190,7 @@ def connect(path=None):
     conn.executescript(IMPORT_KEYS)
     conn.executescript(CONSENT_TABLE)
     conn.executescript(BUDGETS_TABLE)
+    conn.executescript(GOALS_TABLE)
     _add_user_id_to_old_table(conn)
     _add_change_columns(conn)
     _migrate_exchange_rates(conn)

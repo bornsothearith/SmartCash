@@ -72,6 +72,16 @@ def test_summary_views_on_postgres(pg, uid):                            # SCG-42
     assert summaries.monthly(pg, uid, "2026-11", "2026-11")[0]["total_usd"] == 15.0
 
 
+def test_savings_goals_on_postgres(pg, uid):                            # SCG-76
+    from smartcash import goals
+    later = date.today() + timedelta(days=60)
+    gid = goals.create_goal(pg, uid, "Bike", 120, later, 10)
+    goals.add_saving(pg, uid, gid, 15.5)
+    [g] = goals.list_goals(pg, uid)
+    assert (g["saved_usd"], g["target_date"]) == (25.5, later)
+    assert goals.average_monthly_saving(pg, uid) == (None, 0)
+
+
 def test_migrations_run_only_once(pg):
     assert migrate(pg) == []          # second time: nothing to do, no error
 

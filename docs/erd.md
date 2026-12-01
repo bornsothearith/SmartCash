@@ -2,7 +2,7 @@
 
 The tables that exist **today** in the hosted PostgreSQL database (SCG-35).
 They are created by the files in `migrations/` (001 core tables, 002 diary import,
-003 diary consent, 004 budgets, 005 change received on a payment, 006 summary views).
+003 diary consent, 004 budgets, 005 change received on a payment, 006 summary views, 007 savings goals).
 Local development uses the same tables in SQLite (`data/smartcash.db`).
 We grow this diagram when a new migration adds a table.
 
@@ -12,6 +12,7 @@ erDiagram
     users ||--o{ diary_raw : "uploaded"
     users ||--o{ diary_import_keys : "owns"
     users ||--o{ budgets : "sets"
+    users ||--o{ savings_goals : "saves for"
     transactions }o..|| exchange_rates : "tx_date = rate_date"
 
     users {
@@ -62,6 +63,15 @@ erDiagram
         TEXT month "YYYY-MM; one budget per user, month and category"
         TEXT category "a spending category"
         NUMERIC limit_usd "14,2 - more than 0; free plan: up to 3 a month"
+    }
+    savings_goals {
+        BIGINT id PK
+        BIGINT user_id FK
+        TEXT name "1-60 characters, e.g. New laptop (SCG-76, Premium)"
+        NUMERIC target_usd "14,2 - more than 0"
+        NUMERIC saved_usd "14,2 - put aside so far, 0 or more"
+        DATE target_date
+        TIMESTAMPTZ created_at
     }
 ```
 

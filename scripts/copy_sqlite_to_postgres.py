@@ -31,6 +31,7 @@ TABLES = {   # table -> columns to copy (same names in both databases)
     "diary_raw": ["id", "batch_id", "user_id", "row_number", "payload", "status", "reason"],
     "diary_import_keys": ["fingerprint", "user_id"],
     "budgets": ["user_id", "month", "category", "limit_usd"],
+    "savings_goals": ["user_id", "name", "target_usd", "saved_usd", "target_date", "created_at"],
 }
 
 DEFAULTS = {"change_amount": 0, "change_currency": None}   # columns added after Sprint 4
@@ -53,7 +54,7 @@ def read_sqlite(path):
         if table == "transactions":
             # Sprint 1 rows have no owner: nobody can see them, so don't copy them.
             rows = [r for r in rows if r["user_id"] is not None]
-        if table == "users":
+        if table in ("users", "savings_goals"):
             for r in rows:   # SQLite stores "YYYY-MM-DD HH:MM:SS" (UTC); make it explicit
                 if r["created_at"] and "T" not in r["created_at"] and "+" not in r["created_at"]:
                     r["created_at"] = r["created_at"] + "+00"
