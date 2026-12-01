@@ -226,7 +226,9 @@ def test_study_empty():
 def test_study_page_combines_users_without_names(app):
     c, uid = login(app)
     other = auth.create_user(c, "secretname", PW, PW)
-    tx.load_demo_data(c, uid, n=30)
+    # Real (non-demo) rows: demo data is left out of the findings since SCG-29.
+    for i in range(10):
+        tx.add_transaction(c, uid, expense(3 + i, "Transport", date.today() - timedelta(days=i)))
     tx.add_transaction(c, other, expense(5, "Health"))
     go(app, "Study Insights")
     html = " ".join(m.value for m in app.main.markdown)   # the page, not the sidebar

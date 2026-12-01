@@ -729,11 +729,13 @@ def study_insights_page(user_id):
     st.caption("Group-level spending patterns across everyone using SmartCash.")
     st.markdown(
         "<div class='sc-note'><b>Privacy first</b> Every chart combines all users. "
-        "It shows averages and shares only: no names, notes or individual records.</div>",
+        "It shows averages and shares only: no names, notes or individual records. "
+        "Demo and synthetic data are left out.</div>",
         unsafe_allow_html=True)
     frame, people = study.group_expenses(conn)
     if frame.empty:
-        st.info("No spending recorded yet. Insights appear once people add transactions.")
+        st.info("No real spending recorded yet. Insights appear once people add transactions. "
+                "Demo and synthetic data are never included.")
         return
     # SCG-44: likely typing mistakes are left out so they don't distort the charts.
     flagged = outliers.flag(frame)

@@ -1,8 +1,12 @@
 """SCG-54 group-level study insights, built from aggregated data only.
 
-Everything here combines all users' expenses (demo rows included). Results are
-averages and shares for the whole group: no usernames, user ids, notes or
-single transactions ever leave this module.
+Everything here combines all users' REAL expenses. Results are averages and
+shares for the whole group: no usernames, user ids, notes or single
+transactions ever leave this module.
+
+SCG-29: fake data is never used for findings. Rows with is_demo = 1 are left
+out: the "Add demo data" button and imported synthetic files (source=synthetic)
+both create such rows.
 """
 from datetime import date, timedelta
 
@@ -14,11 +18,13 @@ DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def group_expenses(conn):
-    """(frame with tx_date, category, usd; number of people with expenses)."""
+    """(frame with tx_date, category, usd; number of people with REAL expenses).
+
+    Demo and synthetic rows (is_demo = 1) are never part of the findings (SCG-29)."""
     rows = conn.execute(
         "SELECT user_id, tx_date, amount, currency, change_amount, change_currency, category "
         "FROM transactions "
-        "WHERE tx_type='expense' AND user_id IS NOT NULL"
+        "WHERE tx_type='expense' AND user_id IS NOT NULL AND is_demo = 0"
     ).fetchall()
     if not rows:
         return pd.DataFrame(columns=["tx_date", "category", "usd"]), 0
