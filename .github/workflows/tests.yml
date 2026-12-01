@@ -1,0 +1,48 @@
+# SCG-69: run the whole pytest suite on every push and every pull request.
+# Green check = all tests passed. The PostgreSQL tests use a throwaway database
+# inside GitHub (never Neon, never real data).
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: tester
+          POSTGRES_DB: smartcash_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tester"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Only for the throwaway test database above.
+      SMARTCASH_TEST_PG_URL: postgresql://tester:tester@localhost:5432/smartcash_test
+      TZ: Asia/Phnom_Penh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt pytest pytest-cov
+
+      - name: Run all tests (SQLite + PostgreSQL) with coverage
+        run: python -m pytest tests -q --cov=smartcash --cov-report=term

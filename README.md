@@ -1,5 +1,7 @@
 # SmartCash
 
+[![Tests](https://github.com/bornsothearith/SmartCash/actions/workflows/tests.yml/badge.svg)](https://github.com/bornsothearith/SmartCash/actions/workflows/tests.yml)
+
 Track what students spend in US dollars (USD) and Cambodian riel (KHR).
 
 **Live app:** https://smartcash.streamlit.app · **Code:** https://github.com/bornsothearith/SmartCash
